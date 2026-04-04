@@ -1,0 +1,7 @@
+[workspace]
+members = ["crates/distill", "crates/distill-web"]
+resolver = "3"
+
+[profile.release]
+strip = true
+lto = true

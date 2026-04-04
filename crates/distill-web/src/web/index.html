@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>distill</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="logo">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L12 8"/>
+          <path d="M8 8H16V12C16 16 14 20 12 22C10 20 8 16 8 12V8Z"/>
+          <circle cx="12" cy="14" r="2"/>
+        </svg>
+        <div>
+          <h1>distill</h1>
+          <p class="tagline">compression analytics</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="live-dot"></span>
+        <span class="header-label" id="header-count">-- runs</span>
+      </div>
+    </header>
+
+    <section class="stats-row">
+      <div class="stat-card stat-primary">
+        <div class="stat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+        <div class="stat-body">
+          <div class="stat-value" id="stat-ratio">--</div>
+          <div class="stat-label">avg compression</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </div>
+        <div class="stat-body">
+          <div class="stat-value" id="stat-saved">--</div>
+          <div class="stat-label">tokens saved</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        </div>
+        <div class="stat-body">
+          <div class="stat-value" id="stat-bytes">--</div>
+          <div class="stat-label">in / out</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        </div>
+        <div class="stat-body">
+          <div class="stat-value" id="stat-duration">--</div>
+          <div class="stat-label">avg latency</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="table-section">
+      <div class="table-header">
+        <h2>Run History</h2>
+        <div class="table-controls">
+          <input type="text" id="search" placeholder="Filter runs..." class="search-input" autocomplete="off">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="runs-table">
+          <thead>
+            <tr>
+              <th class="th-time">Time</th>
+              <th class="th-question">Question</th>
+              <th class="th-ratio">Ratio</th>
+              <th class="th-io">I/O</th>
+              <th class="th-dur">Latency</th>
+              <th class="th-model">Model</th>
+              <th class="th-status">Status</th>
+            </tr>
+          </thead>
+          <tbody id="runs-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="detail-overlay" class="overlay hidden">
+    <div class="detail-panel" role="dialog">
+      <div class="detail-header">
+        <div class="detail-title-row">
+          <h2 id="detail-question"></h2>
+          <button class="close-btn" id="detail-close" aria-label="Close">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="detail-badges" id="detail-badges"></div>
+      </div>
+      <div class="detail-body">
+        <div class="detail-columns">
+          <div class="detail-col">
+            <div class="col-header">
+              <h3>Raw Input</h3>
+              <span class="byte-badge" id="detail-in-bytes"></span>
+            </div>
+            <pre id="detail-input"></pre>
+          </div>
+          <div class="detail-col detail-col-arrow">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" opacity="0.3"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </div>
+          <div class="detail-col">
+            <div class="col-header">
+              <h3>Summary</h3>
+              <span class="byte-badge" id="detail-out-bytes"></span>
+            </div>
+            <pre id="detail-summary"></pre>
+          </div>
+        </div>
+        <details class="prompt-details">
+          <summary>Prompt Sent</summary>
+          <pre id="detail-prompt"></pre>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+use axum::{
+    Router,
+    extract::Path,
+    http::{StatusCode, header},
+    response::{Html, IntoResponse, Json},
+    routing::get,
+};
+use serde::Serialize;
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+
+/// Cross-platform home directory detection.
+fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        env::var_os("USERPROFILE")
+            .or_else(|| env::var_os("HOME"))
+            .map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+/// Cross-platform logs directory (matches distill CLI's layout).
+pub fn logs_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("distill").join("logs");
+        }
+    }
+    home_dir()
+        .expect("HOME not set")
+        .join(".distill")
+        .join("logs")
+}
+
+fn read_all_logs() -> Vec<(String, serde_json::Value)> {
+    let dir = logs_dir();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+
+    let mut logs: Vec<(String, serde_json::Value)> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|e| {
+            let data = fs::read_to_string(e.path()).ok()?;
+            let val: serde_json::Value = serde_json::from_str(&data).ok()?;
+            let id = e
+                .path()
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())?;
+            Some((id, val))
+        })
+        .collect();
+
+    // Sort newest first by filename (which embeds timestamp)
+    logs.sort_by(|a, b| b.0.cmp(&a.0));
+    logs
+}
+
+async fn api_runs() -> Json<serde_json::Value> {
+    let logs = read_all_logs();
+    let arr: Vec<serde_json::Value> = logs
+        .into_iter()
+        .map(|(id, mut val)| {
+            val.as_object_mut()
+                .map(|obj| obj.insert("id".to_string(), serde_json::Value::String(id)));
+            val
+        })
+        .collect();
+    Json(serde_json::Value::Array(arr))
+}
+
+async fn api_run(Path(id): Path<String>) -> impl IntoResponse {
+    let dir = logs_dir();
+    let path = dir.join(format!("{id}.json"));
+    match fs::read_to_string(&path) {
+        Ok(data) => match serde_json::from_str::<serde_json::Value>(&data) {
+            Ok(mut val) => {
+                val.as_object_mut()
+                    .map(|obj| obj.insert("id".to_string(), serde_json::Value::String(id)));
+                (StatusCode::OK, Json(val)).into_response()
+            }
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        },
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[derive(Serialize)]
+struct Stats {
+    total_runs: usize,
+    avg_compression_ratio: f64,
+    total_input_bytes: u64,
+    total_output_bytes: u64,
+    avg_duration_ms: f64,
+    total_duration_ms: u64,
+}
+
+async fn api_stats() -> Json<Stats> {
+    let logs = read_all_logs();
+    let total = logs.len();
+
+    if total == 0 {
+        return Json(Stats {
+            total_runs: 0,
+            avg_compression_ratio: 0.0,
+            total_input_bytes: 0,
+            total_output_bytes: 0,
+            avg_duration_ms: 0.0,
+            total_duration_ms: 0,
+        });
+    }
+
+    let mut sum_ratio = 0.0;
+    let mut total_input: u64 = 0;
+    let mut total_output: u64 = 0;
+    let mut total_dur: u64 = 0;
+
+    for (_, val) in &logs {
+        sum_ratio += val["compression_ratio"].as_f64().unwrap_or(0.0);
+        total_input += val["raw_input_bytes"].as_u64().unwrap_or(0);
+        total_output += val["summary_bytes"].as_u64().unwrap_or(0);
+        total_dur += val["duration_ms"].as_u64().unwrap_or(0);
+    }
+
+    Json(Stats {
+        total_runs: total,
+        avg_compression_ratio: sum_ratio / total as f64,
+        total_input_bytes: total_input,
+        total_output_bytes: total_output,
+        avg_duration_ms: total_dur as f64 / total as f64,
+        total_duration_ms: total_dur,
+    })
+}
+
+async fn index() -> Html<&'static str> {
+    Html(include_str!("web/index.html"))
+}
+
+async fn style() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/css")],
+        include_str!("web/style.css"),
+    )
+}
+
+async fn script() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/javascript")],
+        include_str!("web/app.js"),
+    )
+}
+
+pub fn build_router() -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/style.css", get(style))
+        .route("/app.js", get(script))
+        .route("/api/runs", get(api_runs))
+        .route("/api/runs/{id}", get(api_run))
+        .route("/api/stats", get(api_stats))
+}
+
+pub async fn run(port: u16) {
+    let app = build_router();
+
+    let addr = format!("127.0.0.1:{port}");
+    eprintln!("distill-web: serving at http://{addr}");
+
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .unwrap_or_else(|e| {
+            eprintln!("distill-web: failed to bind to {addr}: {e}");
+            std::process::exit(1);
+        });
+
+    axum::serve(listener, app).await.unwrap_or_else(|e| {
+        eprintln!("distill-web: server error: {e}");
+        std::process::exit(1);
+    });
+}
