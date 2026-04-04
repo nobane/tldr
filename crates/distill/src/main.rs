@@ -130,6 +130,21 @@ fn main() {
         cli.thinking,
     );
 
+    // Validate provider
+    if let Err(e) = config::validate_provider(&resolved.provider) {
+        eprintln!("distill: {e}");
+        process::exit(2);
+    }
+
+    // Validate host is set for providers that require it
+    if resolved.host.is_empty() {
+        eprintln!(
+            "distill: no host configured for provider '{}'. Set one with: distill config host <url>",
+            resolved.provider
+        );
+        process::exit(2);
+    }
+
     // Build prompt
     let llm_prompt = prompt::build_prompt(&question, &normalized);
 

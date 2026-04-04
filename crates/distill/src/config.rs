@@ -107,6 +107,61 @@ pub fn save_config_file(cfg: &ConfigFile) -> std::io::Result<()> {
     fs::write(&path, data)
 }
 
+/// All supported provider names.
+pub const PROVIDERS: &[&str] = &[
+    "ollama",
+    "openai",
+    "openai-compatible",
+    "lmstudio",
+    "jan",
+    "localai",
+    "vllm",
+    "sglang",
+    "llama.cpp",
+    "mlx-lm",
+    "docker-model-runner",
+];
+
+/// Normalize provider name aliases to canonical form.
+///
+/// Strips dots, hyphens, and underscores, lowercases, then maps to the
+/// canonical provider name. Returns the input unchanged if no alias matches.
+pub fn normalize_provider(input: &str) -> String {
+    let key: String = input
+        .to_lowercase()
+        .chars()
+        .filter(|c| *c != '.' && *c != '-' && *c != '_' && *c != ' ')
+        .collect();
+
+    match key.as_str() {
+        "ollama" => "ollama",
+        "openai" => "openai",
+        "openaicompatible" => "openai-compatible",
+        "lmstudio" => "lmstudio",
+        "jan" => "jan",
+        "localai" => "localai",
+        "vllm" => "vllm",
+        "sglang" => "sglang",
+        "llamacpp" => "llama.cpp",
+        "mlxlm" => "mlx-lm",
+        "dockermodelrunner" | "dmr" | "modelrunner" => "docker-model-runner",
+        _ => return input.to_string(),
+    }
+    .to_string()
+}
+
+/// Validate that a provider name is supported. Returns an error message if not.
+pub fn validate_provider(provider: &str) -> Result<(), String> {
+    if PROVIDERS.contains(&provider) {
+        Ok(())
+    } else {
+        Err(format!(
+            "Unknown provider: {provider}. Supported: {}",
+            PROVIDERS.join(", ")
+        ))
+    }
+}
+
 /// Default host for a given provider.
 pub fn default_host(provider: &str) -> Option<&'static str> {
     match provider {
@@ -117,6 +172,8 @@ pub fn default_host(provider: &str) -> Option<&'static str> {
         "localai" => Some("http://127.0.0.1:8080/v1"),
         "vllm" => Some("http://127.0.0.1:8000/v1"),
         "docker-model-runner" => Some("http://127.0.0.1:12434/engines/v1"),
+        // These providers have no default host — must be specified explicitly:
+        // "llama.cpp", "sglang", "mlx-lm", "openai-compatible"
         _ => None,
     }
 }
@@ -144,6 +201,7 @@ pub fn resolve(
         .or_else(|| env::var("DISTILL_PROVIDER").ok())
         .or_else(|| file.provider.clone())
         .unwrap_or_else(|| "ollama".into());
+    let provider = normalize_provider(&provider);
 
     let model = cli_model
         .map(String::from)
@@ -419,5 +477,179 @@ mod tests {
     #[test]
     fn test_home_dir_returns_some() {
         assert!(home_dir().is_some());
+    }
+
+    // -- Provider normalization tests --
+
+    #[test]
+    fn test_normalize_provider_canonical_names() {
+        assert_eq!(normalize_provider("ollama"), "ollama");
+        assert_eq!(normalize_provider("openai"), "openai");
+        assert_eq!(normalize_provider("lmstudio"), "lmstudio");
+        assert_eq!(normalize_provider("jan"), "jan");
+        assert_eq!(normalize_provider("localai"), "localai");
+        assert_eq!(normalize_provider("vllm"), "vllm");
+        assert_eq!(normalize_provider("sglang"), "sglang");
+        assert_eq!(normalize_provider("llama.cpp"), "llama.cpp");
+        assert_eq!(normalize_provider("mlx-lm"), "mlx-lm");
+        assert_eq!(normalize_provider("docker-model-runner"), "docker-model-runner");
+        assert_eq!(normalize_provider("openai-compatible"), "openai-compatible");
+    }
+
+    #[test]
+    fn test_normalize_provider_aliases() {
+        // llama.cpp aliases
+        assert_eq!(normalize_provider("llamacpp"), "llama.cpp");
+        assert_eq!(normalize_provider("llama_cpp"), "llama.cpp");
+        assert_eq!(normalize_provider("LLAMA.CPP"), "llama.cpp");
+        assert_eq!(normalize_provider("Llama.Cpp"), "llama.cpp");
+        assert_eq!(normalize_provider("llama-cpp"), "llama.cpp");
+
+        // docker-model-runner aliases
+        assert_eq!(normalize_provider("dmr"), "docker-model-runner");
+        assert_eq!(normalize_provider("DMR"), "docker-model-runner");
+        assert_eq!(normalize_provider("modelrunner"), "docker-model-runner");
+        assert_eq!(normalize_provider("model-runner"), "docker-model-runner");
+        assert_eq!(normalize_provider("dockermodelrunner"), "docker-model-runner");
+
+        // mlx-lm aliases
+        assert_eq!(normalize_provider("mlxlm"), "mlx-lm");
+        assert_eq!(normalize_provider("mlx_lm"), "mlx-lm");
+        assert_eq!(normalize_provider("MLX-LM"), "mlx-lm");
+
+        // openai-compatible aliases
+        assert_eq!(normalize_provider("openaicompatible"), "openai-compatible");
+        assert_eq!(normalize_provider("openai_compatible"), "openai-compatible");
+        assert_eq!(normalize_provider("OpenAI-Compatible"), "openai-compatible");
+    }
+
+    #[test]
+    fn test_normalize_provider_case_insensitive() {
+        assert_eq!(normalize_provider("OLLAMA"), "ollama");
+        assert_eq!(normalize_provider("Ollama"), "ollama");
+        assert_eq!(normalize_provider("OPENAI"), "openai");
+        assert_eq!(normalize_provider("LMStudio"), "lmstudio");
+        assert_eq!(normalize_provider("VLLM"), "vllm");
+    }
+
+    #[test]
+    fn test_normalize_provider_unknown_passthrough() {
+        assert_eq!(normalize_provider("custom-thing"), "custom-thing");
+        assert_eq!(normalize_provider("my_provider"), "my_provider");
+    }
+
+    // -- Provider validation tests --
+
+    #[test]
+    fn test_validate_provider_all_supported() {
+        for p in PROVIDERS {
+            assert!(validate_provider(p).is_ok(), "provider '{p}' should be valid");
+        }
+    }
+
+    #[test]
+    fn test_validate_provider_llamacpp() {
+        assert!(validate_provider("llama.cpp").is_ok());
+    }
+
+    #[test]
+    fn test_validate_provider_unknown() {
+        let err = validate_provider("unknown-provider").unwrap_err();
+        assert!(err.contains("Unknown provider"));
+        assert!(err.contains("llama.cpp"));
+    }
+
+    // -- llama.cpp specific tests --
+
+    #[test]
+    fn test_llamacpp_no_default_host() {
+        assert_eq!(default_host("llama.cpp"), None);
+    }
+
+    #[test]
+    fn test_llamacpp_uses_openai_transport() {
+        assert_eq!(transport_type("llama.cpp"), "openai");
+    }
+
+    #[test]
+    fn test_resolve_llamacpp_alias() {
+        let cfg = ConfigFile {
+            provider: Some("llamacpp".into()),
+            host: Some("http://127.0.0.1:8080/v1".into()),
+            ..Default::default()
+        };
+        let resolved = resolve(&cfg, None, None, None, None, None, None);
+        assert_eq!(resolved.provider, "llama.cpp");
+        assert_eq!(resolved.host, "http://127.0.0.1:8080/v1");
+    }
+
+    #[test]
+    fn test_resolve_llamacpp_cli_override() {
+        let cfg = ConfigFile::default();
+        let resolved = resolve(
+            &cfg,
+            Some("llama.cpp"),
+            Some("my-model"),
+            Some("http://localhost:8080/v1"),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(resolved.provider, "llama.cpp");
+        assert_eq!(resolved.model, "my-model");
+        assert_eq!(resolved.host, "http://localhost:8080/v1");
+    }
+
+    #[test]
+    fn test_resolve_llamacpp_no_host_empty_string() {
+        let cfg = ConfigFile {
+            provider: Some("llama.cpp".into()),
+            ..Default::default()
+        };
+        let resolved = resolve(&cfg, None, None, None, None, None, None);
+        assert_eq!(resolved.provider, "llama.cpp");
+        // No default host for llama.cpp, so host should be empty
+        assert!(resolved.host.is_empty());
+    }
+
+    #[test]
+    fn test_resolve_normalizes_from_cli() {
+        let cfg = ConfigFile::default();
+        let resolved = resolve(
+            &cfg,
+            Some("LlamaCPP"),
+            None,
+            Some("http://localhost:8080"),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(resolved.provider, "llama.cpp");
+    }
+
+    #[test]
+    fn test_resolve_normalizes_from_file() {
+        let cfg = ConfigFile {
+            provider: Some("LLAMACPP".into()),
+            host: Some("http://localhost:8080".into()),
+            ..Default::default()
+        };
+        let resolved = resolve(&cfg, None, None, None, None, None, None);
+        assert_eq!(resolved.provider, "llama.cpp");
+    }
+
+    #[test]
+    fn test_sglang_no_default_host() {
+        assert_eq!(default_host("sglang"), None);
+    }
+
+    #[test]
+    fn test_mlxlm_no_default_host() {
+        assert_eq!(default_host("mlx-lm"), None);
+    }
+
+    #[test]
+    fn test_openai_compatible_no_default_host() {
+        assert_eq!(default_host("openai-compatible"), None);
     }
 }
