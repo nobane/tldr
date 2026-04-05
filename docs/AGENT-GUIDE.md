@@ -27,10 +27,14 @@ Pipe any non-interactive command through tldr when the output will be read by an
 
 ## When NOT to Use
 
+- **Judgment calls** — don't ask "is this safe?" or "should I deploy?" Those decisions belong to you (the agent), not the compression model. Instead, ask tldr to extract the facts ("what resources are being destroyed?") and make the judgment yourself.
+- **Security assessments** — don't ask "are there security issues?" Ask "what changed in auth.rs?" and evaluate the diff yourself.
 - Interactive commands (tldr detects `[Y/n]`, `password:` prompts)
 - When you need exact raw output for piping into another tool
 - Editing files (use dedicated editor tools)
 - Very short output (<50 bytes) — tldr passes it through unchanged
+
+**Rule of thumb**: tldr extracts facts. You make decisions. Ask "what" not "should."
 
 ## Question Patterns
 
@@ -77,16 +81,16 @@ ss -tlnp 2>&1 | tldr "What services are listening on ports below 10000?"
 
 ### Security & auditing
 ```bash
-cargo audit 2>&1 | tldr "Any security advisories? Return crate name and required version."
-npm audit 2>&1 | tldr "How many critical vulnerabilities? List package names."
-git diff 2>&1 | tldr "Are there any security concerns in this diff? Be specific."
+cargo audit 2>&1 | tldr "List advisories with crate name, RUSTSEC ID, and fix version."
+npm audit 2>&1 | tldr "List vulnerabilities with severity, package name, and fixed version."
+git diff 2>&1 | tldr "What functions and files were changed? Summarize each change."
 ```
 
 ### Infrastructure
 ```bash
-terraform plan 2>&1 | tldr "Is this safe? Return SAFE, REVIEW, or UNSAFE with reasons."
-kubectl get pods 2>&1 | tldr "Which pods are not fully ready? Return name, status, and restart count."
-docker compose logs 2>&1 | tldr "Which services have errors? What's the root cause?"
+terraform plan 2>&1 | tldr "What resources are being created, modified, and destroyed? List each."
+kubectl get pods 2>&1 | tldr "List pods with their ready count, status, and restart count."
+docker compose logs 2>&1 | tldr "List any ERROR or FATAL lines with timestamp and service name."
 ```
 
 ### Dependency management
