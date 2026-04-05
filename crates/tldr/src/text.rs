@@ -65,8 +65,8 @@ pub fn is_bad_distillation(source: &str, summary: &str) -> bool {
         }
     }
 
-    // Source >=1024 chars and summary >=80% of source length
-    if source.len() >= 1024 && summary.len() as f64 >= source.len() as f64 * 0.8 {
+    // Source >=512 chars and summary >=60% of source length — model is echoing
+    if source.len() >= 512 && summary.len() as f64 >= source.len() as f64 * 0.6 {
         return true;
     }
 
@@ -218,26 +218,25 @@ mod tests {
 
     #[test]
     fn test_bad_distillation_long_source_high_ratio() {
-        let long_source = "x".repeat(1024);
-        let long_summary = "x".repeat(900); // 900/1024 = 87.9% >= 80%
+        let long_source = "x".repeat(512);
+        let long_summary = "x".repeat(400); // 400/512 = 78% >= 60%
         assert!(is_bad_distillation(&long_source, &long_summary));
     }
 
     #[test]
-    fn test_bad_distillation_exactly_1024_source_exactly_80pct() {
-        let source = "a".repeat(1024);
-        // 80% of 1024 = 819.2, so 820 chars should trigger
-        let summary = "b".repeat(820);
+    fn test_bad_distillation_exactly_512_source_exactly_60pct() {
+        let source = "a".repeat(512);
+        // 60% of 512 = 307.2, so 308 chars should trigger
+        let summary = "b".repeat(308);
         assert!(is_bad_distillation(&source, &summary));
     }
 
     #[test]
-    fn test_bad_distillation_below_1024_threshold() {
-        let source = "x".repeat(1023);
-        let summary = "x".repeat(900);
-        // Source < 1024, so the 80% rule doesn't apply. But summary > source + 40? No.
-        // summary == source? Different chars but... wait, same char.
-        // 900 < 1023, not equal, not > source + 40. No bad phrases. Should be false.
+    fn test_bad_distillation_below_512_threshold() {
+        let source = "x".repeat(511);
+        let summary = "x".repeat(300);
+        // Source < 512, so the 60% rule doesn't apply.
+        // 300 < 511, not equal, not > source + 40. Should be false.
         assert!(!is_bad_distillation(&source, &summary));
     }
 
