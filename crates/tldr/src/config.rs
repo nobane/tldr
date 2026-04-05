@@ -187,6 +187,7 @@ pub fn transport_type(provider: &str) -> &'static str {
 }
 
 /// Resolve config from file + env + CLI overrides.
+/// Returns Err with a message listing any missing required fields.
 pub fn resolve(
     file: &ConfigFile,
     cli_provider: Option<&str>,
@@ -195,7 +196,7 @@ pub fn resolve(
     cli_api_key: Option<&str>,
     cli_timeout_ms: Option<u64>,
     cli_thinking: Option<bool>,
-) -> ResolvedConfig {
+) -> Result<ResolvedConfig, String> {
     let provider = cli_provider
         .map(String::from)
         .or_else(|| env::var("TLDR_PROVIDER").ok())
@@ -206,15 +207,13 @@ pub fn resolve(
     let model = cli_model
         .map(String::from)
         .or_else(|| env::var("TLDR_MODEL").ok())
-        .or_else(|| file.model.clone())
-        .unwrap_or_else(|| "gemma4:31b".into());
+        .or_else(|| file.model.clone());
 
     let host = cli_host
         .map(String::from)
         .or_else(|| env::var("TLDR_HOST").ok())
         .or_else(|| file.host.clone())
-        .or_else(|| default_host(&provider).map(String::from))
-        .unwrap_or_default();
+        .or_else(|| default_host(&provider).map(String::from));
 
     let api_key = cli_api_key
         .map(String::from)
@@ -239,14 +238,32 @@ pub fn resolve(
         .or(file.thinking)
         .unwrap_or(true);
 
-    ResolvedConfig {
+    // Validate required fields
+    let mut missing = Vec::new();
+    if model.is_none() {
+        missing.push("model");
+    }
+    if host.is_none() {
+        missing.push("host");
+    }
+    if !missing.is_empty() {
+        let path = config_path();
+        return Err(format!(
+            "missing required config: {}. Set via:\n  tldr config {} <value>\nor edit {}",
+            missing.join(", "),
+            missing[0],
+            path.display()
+        ));
+    }
+
+    Ok(ResolvedConfig {
         provider,
-        model,
-        host,
+        model: model.unwrap(),
+        host: host.unwrap(),
         api_key,
         timeout_ms,
         thinking,
-    }
+    })
 }
 
 /// CLI key names mapped to config file field access.
@@ -260,28 +277,40 @@ const KEYS: &[&str] = &[
 ];
 
 pub fn show_all(cfg: &ConfigFile) {
-    let resolved = resolve(cfg, None, None, None, None, None, None);
-    println!("provider = {}", resolved.provider);
-    println!("model = {}", resolved.model);
-    println!("host = {}", resolved.host);
+    let provider = cfg.provider.as_deref().unwrap_or("ollama");
+    let provider = normalize_provider(provider);
+    let host = cfg
+        .host
+        .as_deref()
+        .or_else(|| default_host(&provider))
+        .unwrap_or("(not set)");
+    println!("provider = {}", provider);
+    println!("model = {}", cfg.model.as_deref().unwrap_or("(not set)"));
+    println!("host = {}", host);
     println!(
         "api-key = {}",
-        resolved.api_key.as_deref().unwrap_or("(not set)")
+        cfg.api_key.as_deref().unwrap_or("(not set)")
     );
-    println!("timeout-ms = {}", resolved.timeout_ms);
-    println!("thinking = {}", resolved.thinking);
+    println!("timeout-ms = {}", cfg.timeout_ms.unwrap_or(90000));
+    println!("thinking = {}", cfg.thinking.unwrap_or(true));
     println!("\nConfig file: {}", config_path().display());
 }
 
 pub fn get_value(cfg: &ConfigFile, key: &str) -> Result<(), String> {
-    let resolved = resolve(cfg, None, None, None, None, None, None);
+    let provider = cfg.provider.as_deref().unwrap_or("ollama");
+    let provider = normalize_provider(provider);
+    let host = cfg
+        .host
+        .as_deref()
+        .or_else(|| default_host(&provider))
+        .unwrap_or("");
     match key {
-        "provider" => println!("{}", resolved.provider),
-        "model" => println!("{}", resolved.model),
-        "host" => println!("{}", resolved.host),
-        "api-key" => println!("{}", resolved.api_key.as_deref().unwrap_or("")),
-        "timeout-ms" => println!("{}", resolved.timeout_ms),
-        "thinking" => println!("{}", resolved.thinking),
+        "provider" => println!("{}", provider),
+        "model" => println!("{}", cfg.model.as_deref().unwrap_or("")),
+        "host" => println!("{}", host),
+        "api-key" => println!("{}", cfg.api_key.as_deref().unwrap_or("")),
+        "timeout-ms" => println!("{}", cfg.timeout_ms.unwrap_or(90000)),
+        "thinking" => println!("{}", cfg.thinking.unwrap_or(true)),
         _ => return Err(format!("Unknown key: {key}. Valid keys: {}", KEYS.join(", "))),
     }
     Ok(())
@@ -357,14 +386,10 @@ mod tests {
 
     #[test]
     fn test_resolve_defaults() {
+        // Empty config has no model set, so resolve should error
         let cfg = ConfigFile::default();
-        let resolved = resolve(&cfg, None, None, None, None, None, None);
-        assert_eq!(resolved.provider, "ollama");
-        assert_eq!(resolved.model, "gemma4:31b");
-        assert_eq!(resolved.host, "http://127.0.0.1:11434");
-        assert!(resolved.api_key.is_none());
-        assert_eq!(resolved.timeout_ms, 90000);
-        assert!(resolved.thinking);
+        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        assert!(err.contains("model"), "error should mention missing model: {err}");
     }
 
     #[test]
@@ -382,7 +407,8 @@ mod tests {
             Some("key123"),
             Some(5000),
             Some(true),
-        );
+        )
+        .unwrap();
         assert_eq!(resolved.provider, "openai");
         assert_eq!(resolved.model, "gpt-4");
         assert_eq!(resolved.host, "http://example.com");
@@ -401,7 +427,7 @@ mod tests {
             timeout_ms: Some(15000),
             thinking: Some(true),
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None);
+        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "lmstudio");
         assert_eq!(resolved.model, "custom-model");
         assert_eq!(resolved.host, "http://myhost:9999");
@@ -575,10 +601,11 @@ mod tests {
     fn test_resolve_llamacpp_alias() {
         let cfg = ConfigFile {
             provider: Some("llamacpp".into()),
+            model: Some("my-model".into()),
             host: Some("http://127.0.0.1:8080/v1".into()),
             ..Default::default()
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None);
+        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "llama.cpp");
         assert_eq!(resolved.host, "http://127.0.0.1:8080/v1");
     }
@@ -594,22 +621,23 @@ mod tests {
             None,
             None,
             None,
-        );
+        )
+        .unwrap();
         assert_eq!(resolved.provider, "llama.cpp");
         assert_eq!(resolved.model, "my-model");
         assert_eq!(resolved.host, "http://localhost:8080/v1");
     }
 
     #[test]
-    fn test_resolve_llamacpp_no_host_empty_string() {
+    fn test_resolve_llamacpp_no_host_errors() {
         let cfg = ConfigFile {
             provider: Some("llama.cpp".into()),
+            model: Some("my-model".into()),
             ..Default::default()
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None);
-        assert_eq!(resolved.provider, "llama.cpp");
-        // No default host for llama.cpp, so host should be empty
-        assert!(resolved.host.is_empty());
+        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        // No default host for llama.cpp, so resolve should error about missing host
+        assert!(err.contains("host"), "error should mention missing host: {err}");
     }
 
     #[test]
@@ -618,12 +646,13 @@ mod tests {
         let resolved = resolve(
             &cfg,
             Some("LlamaCPP"),
-            None,
+            Some("my-model"),
             Some("http://localhost:8080"),
             None,
             None,
             None,
-        );
+        )
+        .unwrap();
         assert_eq!(resolved.provider, "llama.cpp");
     }
 
@@ -631,10 +660,11 @@ mod tests {
     fn test_resolve_normalizes_from_file() {
         let cfg = ConfigFile {
             provider: Some("LLAMACPP".into()),
+            model: Some("my-model".into()),
             host: Some("http://localhost:8080".into()),
             ..Default::default()
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None);
+        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "llama.cpp");
     }
 
@@ -651,5 +681,40 @@ mod tests {
     #[test]
     fn test_openai_compatible_no_default_host() {
         assert_eq!(default_host("openai-compatible"), None);
+    }
+
+    #[test]
+    fn test_resolve_missing_model_errors() {
+        let cfg = ConfigFile::default();
+        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        assert!(err.contains("model"), "error should mention missing model: {err}");
+    }
+
+    #[test]
+    fn test_resolve_missing_host_errors() {
+        // llama.cpp has no default host, so with model but no host it should error
+        let cfg = ConfigFile {
+            provider: Some("llama.cpp".into()),
+            model: Some("my-model".into()),
+            ..Default::default()
+        };
+        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        assert!(err.contains("host"), "error should mention missing host: {err}");
+    }
+
+    #[test]
+    fn test_resolve_with_config_succeeds() {
+        // ollama has a default host, so just setting model should be enough
+        let cfg = ConfigFile {
+            model: Some("gemma4:31b".into()),
+            ..Default::default()
+        };
+        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
+        assert_eq!(resolved.provider, "ollama");
+        assert_eq!(resolved.model, "gemma4:31b");
+        assert_eq!(resolved.host, "http://127.0.0.1:11434");
+        assert!(resolved.api_key.is_none());
+        assert_eq!(resolved.timeout_ms, 90000);
+        assert!(resolved.thinking);
     }
 }

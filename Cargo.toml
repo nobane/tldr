@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/distill", "crates/distill-web"]
+members = ["crates/tldr", "crates/tldr-web"]
 resolver = "3"
 
 [profile.release]

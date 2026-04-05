@@ -167,20 +167,38 @@ pub fn build_router() -> Router {
         .route("/api/stats", get(api_stats))
 }
 
-pub async fn run(port: u16) {
+pub async fn run(addrs: &[String]) {
     let app = build_router();
 
-    let addr = format!("127.0.0.1:{port}");
-    eprintln!("tldr-web: serving at http://{addr}");
+    // Bind to all specified addresses
+    let mut listeners = Vec::new();
+    for addr in addrs {
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(l) => {
+                eprintln!("tldr-web: serving at http://{addr}");
+                listeners.push(l);
+            }
+            Err(e) => {
+                eprintln!("tldr-web: failed to bind to {addr}: {e}");
+            }
+        }
+    }
 
-    let listener = tokio::net::TcpListener::bind(&addr)
-        .await
-        .unwrap_or_else(|e| {
-            eprintln!("tldr-web: failed to bind to {addr}: {e}");
-            std::process::exit(1);
+    if listeners.is_empty() {
+        eprintln!("tldr-web: no addresses bound successfully");
+        std::process::exit(1);
+    }
+
+    // Serve on the first listener, spawn additional ones
+    let first = listeners.remove(0);
+    for listener in listeners {
+        let app = app.clone();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.ok();
         });
+    }
 
-    axum::serve(listener, app).await.unwrap_or_else(|e| {
+    axum::serve(first, app).await.unwrap_or_else(|e| {
         eprintln!("tldr-web: server error: {e}");
         std::process::exit(1);
     });

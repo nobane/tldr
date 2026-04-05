@@ -119,9 +119,9 @@ fn main() {
         return;
     }
 
-    // Resolve config
+    // Resolve and validate config
     let file_cfg = config::load_config_file();
-    let resolved = config::resolve(
+    let resolved = match config::resolve(
         &file_cfg,
         cli.provider.as_deref(),
         cli.model.as_deref(),
@@ -129,20 +129,16 @@ fn main() {
         cli.api_key.as_deref(),
         cli.timeout_ms,
         cli.thinking,
-    );
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("tldr: {e}");
+            process::exit(2);
+        }
+    };
 
-    // Validate provider
     if let Err(e) = config::validate_provider(&resolved.provider) {
         eprintln!("tldr: {e}");
-        process::exit(2);
-    }
-
-    // Validate host is set for providers that require it
-    if resolved.host.is_empty() {
-        eprintln!(
-            "tldr: no host configured for provider '{}'. Set one with: tldr config host <url>",
-            resolved.provider
-        );
         process::exit(2);
     }
 
