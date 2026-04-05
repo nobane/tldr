@@ -142,6 +142,35 @@ Provider aliases work: `llamacpp` → `llama.cpp`, `dmr` → `docker-model-runne
 
 Every invocation is logged to `~/.distill/logs/` as JSON. View history at `http://127.0.0.1:3141` (distill-web service).
 
-## Tested & Verified (225 rounds)
+## Additional Patterns (from 330-round testing)
 
-98.7% accuracy across: Rust/TS/Python/Go/Java/Swift compiler errors, test failures with assertion values, git diffs and merge conflicts, security scanning, stack trace analysis, CI/CD pipeline output, Kubernetes/Docker diagnostics, SQL query analysis, load test results, production incident cascades, A/B test analysis, cost analysis, dependency conflicts, and performance regression detection.
+### Code understanding
+```bash
+grep -rn "pub fn" src/*.rs 2>&1 | distill "What public functions exist? Return name and line number."
+cat src/config.rs 2>&1 | distill "What functions are defined? Return each name and return type."
+wc -l src/*.rs 2>&1 | distill "Which file is largest? Which smallest?"
+```
+
+### Production operations
+```bash
+kubectl describe pod mypod 2>&1 | distill "Is the pod healthy? What's the restart pattern?"
+docker compose ps 2>&1 | distill "Which services are not running normally?"
+```
+
+### Decision support
+```bash
+cargo clippy -- -W clippy::cognitive_complexity 2>&1 | distill "Which functions exceed complexity threshold? Return name, file:line, and score vs limit."
+cargo deny check 2>&1 | distill "Which advisories require action? Return RUSTSEC ID, crate, and fix version."
+```
+
+### Debugging
+```bash
+# After a segfault
+gdb -batch -ex bt ./myapp core 2>&1 | distill "Where did it crash? What's suspicious about the arguments?"
+# After OOM
+dmesg | tail -20 2>&1 | distill "Was anything OOM killed? What process and how much memory?"
+```
+
+## Tested & Verified (330 rounds)
+
+98.8% accuracy across 30+ categories: Rust/TS/Python/Go/Java/Swift/PHP compiler errors, test failures with assertion values, borrow checker and lifetime errors, git operations (diff/log/blame/bisect/rebase conflicts), security scanning and CVE detection, stack trace analysis, CI/CD pipelines (GitHub Actions matrix), Kubernetes/Docker/Helm diagnostics, SQL query analysis and EXPLAIN plans, load test results, production incident cascades and postmortems, A/B test analysis, cost optimization, dependency conflicts and audit, monitoring alerts (Prometheus/Grafana), code coverage, prompt injection resistance, false positive/negative detection, multi-language output, and container resource analysis.
