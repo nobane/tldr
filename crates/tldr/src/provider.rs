@@ -203,7 +203,7 @@ mod tests {
             think: true,
             options: OllamaOptions {
                 temperature: 0.1,
-                num_predict: 1024,
+                num_predict: 4096,
             },
         };
         let json: serde_json::Value = serde_json::to_value(&req).unwrap();
@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(json["stream"], false);
         assert_eq!(json["think"], true);
         assert_eq!(json["options"]["temperature"], 0.1);
-        assert_eq!(json["options"]["num_predict"], 1024);
+        assert_eq!(json["options"]["num_predict"], 4096);
     }
 
     #[test]
@@ -224,7 +224,7 @@ mod tests {
             think: false,
             options: OllamaOptions {
                 temperature: 0.1,
-                num_predict: 1024,
+                num_predict: 4096,
             },
         };
         let json: serde_json::Value = serde_json::to_value(&req).unwrap();
