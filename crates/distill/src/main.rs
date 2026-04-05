@@ -11,6 +11,14 @@ use std::io::{self, IsTerminal, Read};
 use std::process;
 use std::time::Instant;
 
+fn hostname() -> String {
+    std::fs::read_to_string("/etc/hostname")
+        .map(|s| s.trim().to_string())
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_default()
+}
+
 #[derive(Parser)]
 #[command(name = "distill", version, about = "Pipe command output through a local LLM to compress/summarize it.")]
 struct Cli {
@@ -145,13 +153,24 @@ fn main() {
         process::exit(2);
     }
 
+    // Collect environment metadata
+    let cwd = std::env::current_dir()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let hostname = hostname();
+    let username = std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_default();
+    let stdin_lines = normalized.lines().count();
+
     // Build prompt
-    let llm_prompt = prompt::build_prompt(&question, &normalized);
+    let prompt_result = prompt::build_prompt(&question, &normalized);
+    let llm_prompt = &prompt_result.prompt;
 
     // Query LLM with spinner
     let spinner = spinner::Spinner::start("distilling...");
     let start = Instant::now();
-    let result = provider::query_llm(&resolved, &llm_prompt);
+    let result = provider::query_llm(&resolved, llm_prompt);
     let duration_ms = start.elapsed().as_millis() as u64;
     spinner.stop();
 
@@ -178,12 +197,18 @@ fn main() {
                 model: resolved.model.clone(),
                 raw_input: normalized.clone(),
                 raw_input_bytes: normalized.len(),
-                prompt_sent: llm_prompt,
+                prompt_sent: llm_prompt.clone(),
                 summary: output.clone(),
                 summary_bytes: output.len(),
                 compression_ratio,
                 duration_ms,
                 exit_code: 0,
+                cwd: cwd.clone(),
+                hostname: hostname.clone(),
+                username: username.clone(),
+                stdin_lines,
+                truncated: prompt_result.truncated,
+                original_bytes: prompt_result.original_bytes,
             });
 
             println!("{output}");
@@ -197,12 +222,18 @@ fn main() {
                 model: resolved.model.clone(),
                 raw_input: normalized.clone(),
                 raw_input_bytes: normalized.len(),
-                prompt_sent: llm_prompt,
+                prompt_sent: llm_prompt.clone(),
                 summary: String::new(),
                 summary_bytes: 0,
                 compression_ratio: 0.0,
                 duration_ms,
                 exit_code: 1,
+                cwd: cwd.clone(),
+                hostname: hostname.clone(),
+                username: username.clone(),
+                stdin_lines,
+                truncated: prompt_result.truncated,
+                original_bytes: prompt_result.original_bytes,
             });
 
             eprintln!("distill: {e}");

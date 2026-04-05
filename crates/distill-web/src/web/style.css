@@ -411,6 +411,8 @@ tbody td {
 }
 
 .badge-accent { color: var(--accent); border-color: rgba(129,140,248,0.2); }
+.badge-cwd { max-width: 300px; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.badge-warn { color: var(--yellow); border-color: rgba(251,191,36,0.2); }
 
 .detail-body {
   padding: 1.25rem 1.75rem 1.5rem;

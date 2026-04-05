@@ -2,10 +2,22 @@
 /// with a note, keeping both head and tail for context.
 const MAX_INPUT_BYTES: usize = 16_384;
 
+/// Result of truncation: the (possibly truncated) text and whether truncation occurred.
+pub struct TruncateResult {
+    pub text: String,
+    pub truncated: bool,
+    pub original_bytes: usize,
+}
+
 /// Truncate input if it exceeds MAX_INPUT_BYTES, keeping head and tail.
-pub fn truncate_input(input: &str) -> String {
+pub fn truncate_input(input: &str) -> TruncateResult {
+    let original_bytes = input.len();
     if input.len() <= MAX_INPUT_BYTES {
-        return input.to_string();
+        return TruncateResult {
+            text: input.to_string(),
+            truncated: false,
+            original_bytes,
+        };
     }
     let keep = MAX_INPUT_BYTES / 2;
     // Find safe UTF-8 boundaries
@@ -23,17 +35,28 @@ pub fn truncate_input(input: &str) -> String {
         .map(|(i, _)| i)
         .unwrap_or(input.len() - keep);
     let omitted = input.len() - head_end - (input.len() - tail_start);
-    format!(
-        "{}\n\n[... {} bytes omitted ...]\n\n{}",
-        &input[..head_end],
-        omitted,
-        &input[tail_start..]
-    )
+    TruncateResult {
+        text: format!(
+            "{}\n\n[... {} bytes omitted ...]\n\n{}",
+            &input[..head_end],
+            omitted,
+            &input[tail_start..]
+        ),
+        truncated: true,
+        original_bytes,
+    }
 }
 
-pub fn build_prompt(question: &str, input: &str) -> String {
-    let input = truncate_input(input);
-    format!(
+pub struct PromptResult {
+    pub prompt: String,
+    pub truncated: bool,
+    pub original_bytes: usize,
+}
+
+pub fn build_prompt(question: &str, input: &str) -> PromptResult {
+    let tr = truncate_input(input);
+    let input = tr.text;
+    let prompt = format!(
         "You compress command output for another paid language model.\n\
 Rules:\n\
 - Answer ONLY what the question asks. Nothing else.\n\
@@ -49,7 +72,12 @@ Question: {question}\n\
 \n\
 Command output:\n\
 {input}"
-    )
+    );
+    PromptResult {
+        prompt,
+        truncated: tr.truncated,
+        original_bytes: tr.original_bytes,
+    }
 }
 
 #[cfg(test)]
@@ -58,73 +86,80 @@ mod tests {
 
     #[test]
     fn test_prompt_contains_question_and_input() {
-        let prompt = build_prompt("what version?", "rustc 1.77.0");
-        assert!(prompt.contains("what version?"));
-        assert!(prompt.contains("rustc 1.77.0"));
+        let r = build_prompt("what version?", "rustc 1.77.0");
+        assert!(r.prompt.contains("what version?"));
+        assert!(r.prompt.contains("rustc 1.77.0"));
+        assert!(!r.truncated);
     }
 
     #[test]
     fn test_prompt_contains_rules() {
-        let prompt = build_prompt("q", "i");
-        assert!(prompt.contains("Rules:"));
-        assert!(prompt.contains("No markdown"));
-        assert!(prompt.contains("Plain text only"));
-        assert!(prompt.contains("Question: q"));
-        assert!(prompt.contains("Command output:\ni"));
+        let r = build_prompt("q", "i");
+        assert!(r.prompt.contains("Rules:"));
+        assert!(r.prompt.contains("No markdown"));
+        assert!(r.prompt.contains("Plain text only"));
+        assert!(r.prompt.contains("Question: q"));
+        assert!(r.prompt.contains("Command output:\ni"));
     }
 
     #[test]
     fn test_prompt_special_chars_in_question() {
-        let prompt = build_prompt("what's the \"error\"?", "input");
-        assert!(prompt.contains("what's the \"error\"?"));
+        let r = build_prompt("what's the \"error\"?", "input");
+        assert!(r.prompt.contains("what's the \"error\"?"));
     }
 
     #[test]
     fn test_prompt_newlines_in_input() {
-        let prompt = build_prompt("q", "line1\nline2\nline3");
-        assert!(prompt.contains("line1\nline2\nline3"));
+        let r = build_prompt("q", "line1\nline2\nline3");
+        assert!(r.prompt.contains("line1\nline2\nline3"));
     }
 
     #[test]
     fn test_prompt_empty_input() {
-        let prompt = build_prompt("q", "");
-        assert!(prompt.contains("Command output:\n"));
+        let r = build_prompt("q", "");
+        assert!(r.prompt.contains("Command output:\n"));
     }
 
     #[test]
     fn test_prompt_empty_question() {
-        let prompt = build_prompt("", "input");
-        assert!(prompt.contains("Question: \n"));
+        let r = build_prompt("", "input");
+        assert!(r.prompt.contains("Question: \n"));
     }
 
     #[test]
     fn test_prompt_unicode() {
-        let prompt = build_prompt("qu'est-ce?", "sortie");
-        assert!(prompt.contains("qu'est-ce?"));
-        assert!(prompt.contains("sortie"));
+        let r = build_prompt("qu'est-ce?", "sortie");
+        assert!(r.prompt.contains("qu'est-ce?"));
+        assert!(r.prompt.contains("sortie"));
     }
 
     // -- Truncation tests --
 
     #[test]
     fn test_truncate_short_input_unchanged() {
-        let input = "hello world";
-        assert_eq!(truncate_input(input), input);
+        let r = truncate_input("hello world");
+        assert_eq!(r.text, "hello world");
+        assert!(!r.truncated);
+        assert_eq!(r.original_bytes, 11);
     }
 
     #[test]
     fn test_truncate_at_limit_unchanged() {
         let input = "x".repeat(MAX_INPUT_BYTES);
-        assert_eq!(truncate_input(&input), input);
+        let r = truncate_input(&input);
+        assert_eq!(r.text, input);
+        assert!(!r.truncated);
     }
 
     #[test]
     fn test_truncate_over_limit() {
         let input = "x".repeat(MAX_INPUT_BYTES + 1000);
-        let result = truncate_input(&input);
-        assert!(result.len() < input.len());
-        assert!(result.contains("[..."));
-        assert!(result.contains("bytes omitted"));
+        let r = truncate_input(&input);
+        assert!(r.text.len() < input.len());
+        assert!(r.text.contains("[..."));
+        assert!(r.text.contains("bytes omitted"));
+        assert!(r.truncated);
+        assert_eq!(r.original_bytes, MAX_INPUT_BYTES + 1000);
     }
 
     #[test]
@@ -133,9 +168,10 @@ mod tests {
         input.push_str("HEAD_MARKER_START\n");
         input.push_str(&"x".repeat(MAX_INPUT_BYTES + 5000));
         input.push_str("\nTAIL_MARKER_END");
-        let result = truncate_input(&input);
-        assert!(result.contains("HEAD_MARKER_START"));
-        assert!(result.contains("TAIL_MARKER_END"));
+        let r = truncate_input(&input);
+        assert!(r.text.contains("HEAD_MARKER_START"));
+        assert!(r.text.contains("TAIL_MARKER_END"));
+        assert!(r.truncated);
     }
 
     #[test]
@@ -145,16 +181,25 @@ mod tests {
             input.push('a');
         }
         input.push_str("emoji at the end");
-        let result = truncate_input(&input);
-        assert!(result.contains("[..."));
-        // Should not panic on UTF-8 boundary
+        let r = truncate_input(&input);
+        assert!(r.text.contains("[..."));
+        assert!(r.truncated);
     }
 
     #[test]
     fn test_truncate_reports_omitted_bytes() {
         let input = "a".repeat(MAX_INPUT_BYTES * 2);
-        let result = truncate_input(&input);
-        // The omitted count should be roughly MAX_INPUT_BYTES
-        assert!(result.contains("bytes omitted"));
+        let r = truncate_input(&input);
+        assert!(r.text.contains("bytes omitted"));
+        assert!(r.truncated);
+        assert_eq!(r.original_bytes, MAX_INPUT_BYTES * 2);
+    }
+
+    #[test]
+    fn test_prompt_truncation_flag_propagated() {
+        let large = "x".repeat(MAX_INPUT_BYTES + 100);
+        let r = build_prompt("q", &large);
+        assert!(r.truncated);
+        assert_eq!(r.original_bytes, MAX_INPUT_BYTES + 100);
     }
 }

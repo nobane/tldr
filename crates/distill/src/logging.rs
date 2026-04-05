@@ -20,6 +20,12 @@ pub struct RunLog {
     pub compression_ratio: f64,
     pub duration_ms: u64,
     pub exit_code: i32,
+    pub cwd: String,
+    pub hostname: String,
+    pub username: String,
+    pub stdin_lines: usize,
+    pub truncated: bool,
+    pub original_bytes: usize,
 }
 
 /// Cross-platform logs directory.
@@ -101,6 +107,12 @@ mod tests {
             compression_ratio: 0.4,
             duration_ms: 500,
             exit_code: 0,
+            cwd: "/home/user/project".into(),
+            hostname: "workstation".into(),
+            username: "user".into(),
+            stdin_lines: 3,
+            truncated: false,
+            original_bytes: 10,
         }
     }
 
