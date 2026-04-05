@@ -168,22 +168,17 @@ fn query_openai(
 fn strip_think_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    loop {
-        match rest.find("<think>") {
-            Some(start) => {
-                out.push_str(&rest[..start]);
-                let after = &rest[start + "<think>".len()..];
-                match after.find("</think>") {
-                    Some(end) => {
-                        rest = &after[end + "</think>".len()..];
-                    }
-                    None => {
-                        rest = "";
-                        break;
-                    }
-                }
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + "<think>".len()..];
+        match after.find("</think>") {
+            Some(end) => {
+                rest = &after[end + "</think>".len()..];
             }
-            None => break,
+            None => {
+                rest = "";
+                break;
+            }
         }
     }
     out.push_str(rest);
