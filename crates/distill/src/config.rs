@@ -237,7 +237,7 @@ pub fn resolve(
                 .and_then(|v| v.parse().ok())
         })
         .or(file.thinking)
-        .unwrap_or(false);
+        .unwrap_or(true);
 
     ResolvedConfig {
         provider,
@@ -364,7 +364,7 @@ mod tests {
         assert_eq!(resolved.host, "http://127.0.0.1:11434");
         assert!(resolved.api_key.is_none());
         assert_eq!(resolved.timeout_ms, 90000);
-        assert!(!resolved.thinking);
+        assert!(resolved.thinking);
     }
 
     #[test]

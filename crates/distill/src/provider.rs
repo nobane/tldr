@@ -81,7 +81,7 @@ fn query_ollama(
         think: config.thinking,
         options: OllamaOptions {
             temperature: 0.1,
-            num_predict: 512,
+            num_predict: 4096,
         },
     };
 
