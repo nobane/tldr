@@ -3,7 +3,7 @@ mod server;
 use clap::Parser;
 
 #[derive(Parser)]
-#[command(name = "distill-web", version, about = "Web UI for distill run logs.")]
+#[command(name = "tldr-web", version, about = "Web UI for tldr run logs.")]
 struct Cli {
     /// Port to listen on
     #[arg(long, default_value = "3141")]

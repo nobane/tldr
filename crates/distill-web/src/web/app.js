@@ -155,10 +155,6 @@ async function showDetail(id) {
       `<span class="badge">exit ${run.exit_code}</span>`,
     ];
     if (run.cwd) badges.push(`<span class="badge badge-cwd" title="Working directory">${esc(run.cwd)}</span>`);
-    if (run.hostname) badges.push(`<span class="badge">${esc(run.hostname)}</span>`);
-    if (run.username) badges.push(`<span class="badge">${esc(run.username)}</span>`);
-    if (run.stdin_lines) badges.push(`<span class="badge">${run.stdin_lines} lines</span>`);
-    if (run.truncated) badges.push(`<span class="badge badge-warn">truncated (${fmt(run.original_bytes)} original)</span>`);
     document.getElementById("detail-badges").innerHTML = badges.join("");
 
     document.getElementById("detail-in-bytes").textContent = fmt(run.raw_input_bytes);

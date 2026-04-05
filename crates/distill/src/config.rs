@@ -51,29 +51,29 @@ pub struct ResolvedConfig {
 
 /// Cross-platform config file path.
 ///
-/// - Windows + APPDATA: `{APPDATA}\distill\config.json`
-/// - Windows + LOCALAPPDATA: `{LOCALAPPDATA}\distill\config.json`
-/// - Windows + USERPROFILE: `{USERPROFILE}\AppData\Roaming\distill\config.json`
-/// - Unix + XDG: `{XDG_CONFIG_HOME}/distill/config.json`
-/// - Unix: `{HOME}/.config/distill/config.json`
+/// - Windows + APPDATA: `{APPDATA}\tldr\config.json`
+/// - Windows + LOCALAPPDATA: `{LOCALAPPDATA}\tldr\config.json`
+/// - Windows + USERPROFILE: `{USERPROFILE}\AppData\Roaming\tldr\config.json`
+/// - Unix + XDG: `{XDG_CONFIG_HOME}/tldr/config.json`
+/// - Unix: `{HOME}/.config/tldr/config.json`
 pub fn config_path() -> PathBuf {
     #[cfg(windows)]
     {
         if let Some(appdata) = env::var_os("APPDATA") {
-            return PathBuf::from(appdata).join("distill").join("config.json");
+            return PathBuf::from(appdata).join("tldr").join("config.json");
         }
         if let Some(local) = env::var_os("LOCALAPPDATA") {
-            return PathBuf::from(local).join("distill").join("config.json");
+            return PathBuf::from(local).join("tldr").join("config.json");
         }
         if let Some(profile) = env::var_os("USERPROFILE") {
             return PathBuf::from(profile)
                 .join("AppData")
                 .join("Roaming")
-                .join("distill")
+                .join("tldr")
                 .join("config.json");
         }
         // Last resort
-        PathBuf::from(".distill").join("config.json")
+        PathBuf::from(".tldr").join("config.json")
     }
     #[cfg(not(windows))]
     {
@@ -84,7 +84,7 @@ pub fn config_path() -> PathBuf {
                     .expect("neither HOME nor XDG_CONFIG_HOME is set")
                     .join(".config")
             });
-        base.join("distill").join("config.json")
+        base.join("tldr").join("config.json")
     }
 }
 
@@ -198,32 +198,32 @@ pub fn resolve(
 ) -> ResolvedConfig {
     let provider = cli_provider
         .map(String::from)
-        .or_else(|| env::var("DISTILL_PROVIDER").ok())
+        .or_else(|| env::var("TLDR_PROVIDER").ok())
         .or_else(|| file.provider.clone())
         .unwrap_or_else(|| "ollama".into());
     let provider = normalize_provider(&provider);
 
     let model = cli_model
         .map(String::from)
-        .or_else(|| env::var("DISTILL_MODEL").ok())
+        .or_else(|| env::var("TLDR_MODEL").ok())
         .or_else(|| file.model.clone())
         .unwrap_or_else(|| "gemma4:31b".into());
 
     let host = cli_host
         .map(String::from)
-        .or_else(|| env::var("DISTILL_HOST").ok())
+        .or_else(|| env::var("TLDR_HOST").ok())
         .or_else(|| file.host.clone())
         .or_else(|| default_host(&provider).map(String::from))
         .unwrap_or_default();
 
     let api_key = cli_api_key
         .map(String::from)
-        .or_else(|| env::var("DISTILL_API_KEY").ok())
+        .or_else(|| env::var("TLDR_API_KEY").ok())
         .or_else(|| file.api_key.clone());
 
     let timeout_ms = cli_timeout_ms
         .or_else(|| {
-            env::var("DISTILL_TIMEOUT_MS")
+            env::var("TLDR_TIMEOUT_MS")
                 .ok()
                 .and_then(|v| v.parse().ok())
         })
@@ -232,7 +232,7 @@ pub fn resolve(
 
     let thinking = cli_thinking
         .or_else(|| {
-            env::var("DISTILL_THINKING")
+            env::var("TLDR_THINKING")
                 .ok()
                 .and_then(|v| v.parse().ok())
         })

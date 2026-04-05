@@ -316,30 +316,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "distill"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "clap",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "distill-web"
-version = "0.1.0"
-dependencies = [
- "axum",
- "clap",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "encoding_rs"
 version = "0.8.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1480,6 +1456,30 @@ checksum = "c8323304221c2a851516f22236c5722a72eaa19749016521d6dff0824447d96d"
 dependencies = [
  "displaydoc",
  "zerovec",
+]
+
+[[package]]
+name = "tldr"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "tldr-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

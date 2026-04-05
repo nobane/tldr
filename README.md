@@ -1,9 +1,9 @@
-# distill
+# tldr
 
 Compress command output before it reaches your LLM. Save up to 99% of tokens without losing the signal.
 
 ```
-cargo test 2>&1 | distill "Did tests pass? Return PASS or FAIL with failing test names."
+cargo test 2>&1 | tldr "Did tests pass? Return PASS or FAIL with failing test names."
 ```
 ```
 FAIL: test_auth_timeout, test_db_migration
@@ -24,14 +24,14 @@ ollama pull gemma3:4b
 
 ## Usage
 
-Pipe any command's output through `distill` with a question:
+Pipe any command's output through `tldr` with a question:
 
 ```bash
-cargo build 2>&1 | distill "Did it compile? Any errors?"
-git diff 2>&1 | distill "What changed? One-line summary per file."
-terraform plan 2>&1 | distill "Is this safe? Return SAFE, REVIEW, or UNSAFE with reasons."
-npm audit 2>&1 | distill "How many critical vulnerabilities? List package names."
-kubectl get pods 2>&1 | distill "Any pods not running? Return only problem pods."
+cargo build 2>&1 | tldr "Did it compile? Any errors?"
+git diff 2>&1 | tldr "What changed? One-line summary per file."
+terraform plan 2>&1 | tldr "Is this safe? Return SAFE, REVIEW, or UNSAFE with reasons."
+npm audit 2>&1 | tldr "How many critical vulnerabilities? List package names."
+kubectl get pods 2>&1 | tldr "Any pods not running? Return only problem pods."
 ```
 
 ### How it works
@@ -44,24 +44,24 @@ kubectl get pods 2>&1 | distill "Any pods not running? Return only problem pods.
 ### Configuration
 
 ```bash
-distill config                    # show all settings
-distill config model gemma3:4b    # change model
-distill config provider ollama    # change provider
+tldr config                    # show all settings
+tldr config model gemma3:4b    # change model
+tldr config provider ollama    # change provider
 ```
 
-Settings persist to `~/.config/distill/config.json` (Linux/Mac) or `%APPDATA%\distill\config.json` (Windows).
+Settings persist to `~/.config/tldr/config.json` (Linux/Mac) or `%APPDATA%\tldr\config.json` (Windows).
 
 **CLI flags** override config:
 
 ```bash
-echo "..." | distill --model gemma3:4b --provider ollama "summarize"
+echo "..." | tldr --model gemma3:4b --provider ollama "summarize"
 ```
 
 **Environment variables** override config (overridden by CLI flags):
 
 ```
-DISTILL_PROVIDER, DISTILL_MODEL, DISTILL_HOST,
-DISTILL_API_KEY, DISTILL_TIMEOUT_MS, DISTILL_THINKING
+TLDR_PROVIDER, TLDR_MODEL, TLDR_HOST,
+TLDR_API_KEY, TLDR_TIMEOUT_MS, TLDR_THINKING
 ```
 
 ### Providers
@@ -82,7 +82,7 @@ DISTILL_API_KEY, DISTILL_TIMEOUT_MS, DISTILL_THINKING
 
 ## Run Logging
 
-Every invocation is logged to `~/.distill/logs/` as a JSON file:
+Every invocation is logged to `~/.tldr/logs/` as a JSON file:
 
 ```json
 {
@@ -105,8 +105,8 @@ Every invocation is logged to `~/.distill/logs/` as a JSON file:
 View your run history in the browser:
 
 ```bash
-distill-web              # serves on http://127.0.0.1:3141
-distill-web --port 8080  # custom port
+tldr-web              # serves on http://127.0.0.1:3141
+tldr-web --port 8080  # custom port
 ```
 
 Dark-themed dashboard with stats, searchable run table, and detail views showing raw input vs summary side-by-side.
@@ -117,7 +117,7 @@ Dark-themed dashboard with stats, searchable run table, and detail views showing
 crates/
 ├── distill/          # CLI binary
 │   └── src/
-│       ├── main.rs       # CLI entry + distill pipeline
+│       ├── main.rs       # CLI entry + pipeline
 │       ├── config.rs     # Cross-platform config (XDG / APPDATA)
 │       ├── provider.rs   # Ollama + OpenAI-compatible transports
 │       ├── prompt.rs     # LLM prompt template

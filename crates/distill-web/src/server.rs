@@ -24,17 +24,17 @@ fn home_dir() -> Option<PathBuf> {
     }
 }
 
-/// Cross-platform logs directory (matches distill CLI's layout).
+/// Cross-platform logs directory (matches tldr CLI's layout).
 pub fn logs_dir() -> PathBuf {
     #[cfg(windows)]
     {
         if let Some(appdata) = env::var_os("APPDATA") {
-            return PathBuf::from(appdata).join("distill").join("logs");
+            return PathBuf::from(appdata).join("tldr").join("logs");
         }
     }
     home_dir()
         .expect("HOME not set")
-        .join(".distill")
+        .join(".tldr")
         .join("logs")
 }
 
@@ -171,17 +171,17 @@ pub async fn run(port: u16) {
     let app = build_router();
 
     let addr = format!("127.0.0.1:{port}");
-    eprintln!("distill-web: serving at http://{addr}");
+    eprintln!("tldr-web: serving at http://{addr}");
 
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .unwrap_or_else(|e| {
-            eprintln!("distill-web: failed to bind to {addr}: {e}");
+            eprintln!("tldr-web: failed to bind to {addr}: {e}");
             std::process::exit(1);
         });
 
     axum::serve(listener, app).await.unwrap_or_else(|e| {
-        eprintln!("distill-web: server error: {e}");
+        eprintln!("tldr-web: server error: {e}");
         std::process::exit(1);
     });
 }

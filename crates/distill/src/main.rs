@@ -11,16 +11,9 @@ use std::io::{self, IsTerminal, Read};
 use std::process;
 use std::time::Instant;
 
-fn hostname() -> String {
-    std::fs::read_to_string("/etc/hostname")
-        .map(|s| s.trim().to_string())
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .unwrap_or_default()
-}
 
 #[derive(Parser)]
-#[command(name = "distill", version, about = "Pipe command output through a local LLM to compress/summarize it.")]
+#[command(name = "tldr", version, about = "Pipe command output through a local LLM to compress/summarize it.")]
 struct Cli {
     /// The question to ask about stdin
     question: Option<String>,
@@ -73,13 +66,13 @@ fn main() {
             (None, _) => config::show_all(&cfg),
             (Some(k), None) => {
                 if let Err(e) = config::get_value(&cfg, k) {
-                    eprintln!("distill: {e}");
+                    eprintln!("tldr: {e}");
                     process::exit(2);
                 }
             }
             (Some(k), Some(v)) => {
                 if let Err(e) = config::set_value(&mut cfg, k, v) {
-                    eprintln!("distill: {e}");
+                    eprintln!("tldr: {e}");
                     process::exit(2);
                 }
             }
@@ -87,28 +80,28 @@ fn main() {
         return;
     }
 
-    // Must have a question for distill mode
+    // Must have a question for tldr mode
     let question = match &cli.question {
         Some(q) => q.clone(),
         None => {
-            eprintln!("distill: missing question argument");
-            eprintln!("Usage: command | distill \"question\"");
-            eprintln!("       distill config [key] [value]");
-            eprintln!("       distill --help");
+            eprintln!("tldr: missing question argument");
+            eprintln!("Usage: command | tldr \"question\"");
+            eprintln!("       tldr config [key] [value]");
+            eprintln!("       tldr --help");
             process::exit(2);
         }
     };
 
     // Check if stdin is a TTY (no pipe)
     if io::stdin().is_terminal() {
-        eprintln!("distill: no input on stdin (pipe a command into distill)");
+        eprintln!("tldr: no input on stdin (pipe a command into tldr)");
         process::exit(2);
     }
 
     // Read stdin
     let mut raw_input = String::new();
     if let Err(e) = io::stdin().read_to_string(&mut raw_input) {
-        eprintln!("distill: failed to read stdin: {e}");
+        eprintln!("tldr: failed to read stdin: {e}");
         process::exit(1);
     }
 
@@ -116,7 +109,7 @@ fn main() {
     let normalized = text::normalize(&raw_input);
 
     if normalized.is_empty() {
-        eprintln!("distill: empty input");
+        eprintln!("tldr: empty input");
         process::exit(1);
     }
 
@@ -140,37 +133,30 @@ fn main() {
 
     // Validate provider
     if let Err(e) = config::validate_provider(&resolved.provider) {
-        eprintln!("distill: {e}");
+        eprintln!("tldr: {e}");
         process::exit(2);
     }
 
     // Validate host is set for providers that require it
     if resolved.host.is_empty() {
         eprintln!(
-            "distill: no host configured for provider '{}'. Set one with: distill config host <url>",
+            "tldr: no host configured for provider '{}'. Set one with: tldr config host <url>",
             resolved.provider
         );
         process::exit(2);
     }
 
-    // Collect environment metadata
     let cwd = std::env::current_dir()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
-    let hostname = hostname();
-    let username = std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_default();
-    let stdin_lines = normalized.lines().count();
 
     // Build prompt
-    let prompt_result = prompt::build_prompt(&question, &normalized);
-    let llm_prompt = &prompt_result.prompt;
+    let llm_prompt = prompt::build_prompt(&question, &normalized);
 
     // Query LLM with spinner
-    let spinner = spinner::Spinner::start("distilling...");
+    let spinner = spinner::Spinner::start("summarizing...");
     let start = Instant::now();
-    let result = provider::query_llm(&resolved, llm_prompt);
+    let result = provider::query_llm(&resolved, &llm_prompt);
     let duration_ms = start.elapsed().as_millis() as u64;
     spinner.stop();
 
@@ -204,11 +190,6 @@ fn main() {
                 duration_ms,
                 exit_code: 0,
                 cwd: cwd.clone(),
-                hostname: hostname.clone(),
-                username: username.clone(),
-                stdin_lines,
-                truncated: prompt_result.truncated,
-                original_bytes: prompt_result.original_bytes,
             });
 
             println!("{output}");
@@ -229,14 +210,9 @@ fn main() {
                 duration_ms,
                 exit_code: 1,
                 cwd: cwd.clone(),
-                hostname: hostname.clone(),
-                username: username.clone(),
-                stdin_lines,
-                truncated: prompt_result.truncated,
-                original_bytes: prompt_result.original_bytes,
             });
 
-            eprintln!("distill: {e}");
+            eprintln!("tldr: {e}");
             process::exit(1);
         }
     }

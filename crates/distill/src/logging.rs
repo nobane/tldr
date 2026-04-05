@@ -21,35 +21,30 @@ pub struct RunLog {
     pub duration_ms: u64,
     pub exit_code: i32,
     pub cwd: String,
-    pub hostname: String,
-    pub username: String,
-    pub stdin_lines: usize,
-    pub truncated: bool,
-    pub original_bytes: usize,
 }
 
 /// Cross-platform logs directory.
 ///
-/// - Windows + APPDATA: `{APPDATA}\distill\logs\`
-/// - Windows + USERPROFILE: `{USERPROFILE}\.distill\logs\`
-/// - Unix: `{HOME}/.distill/logs/`
+/// - Windows + APPDATA: `{APPDATA}\tldr\logs\`
+/// - Windows + USERPROFILE: `{USERPROFILE}\.tldr\logs\`
+/// - Unix: `{HOME}/.tldr/logs/`
 pub fn logs_dir() -> PathBuf {
     #[cfg(windows)]
     {
         if let Some(appdata) = std::env::var_os("APPDATA") {
-            return PathBuf::from(appdata).join("distill").join("logs");
+            return PathBuf::from(appdata).join("tldr").join("logs");
         }
     }
     home_dir()
         .expect("HOME not set")
-        .join(".distill")
+        .join(".tldr")
         .join("logs")
 }
 
 pub fn write_log(log: &RunLog) {
     let dir = logs_dir();
     if let Err(e) = fs::create_dir_all(&dir) {
-        eprintln!("distill: failed to create log dir: {e}");
+        eprintln!("tldr: failed to create log dir: {e}");
         return;
     }
 
@@ -69,11 +64,11 @@ pub fn write_log(log: &RunLog) {
     match serde_json::to_string_pretty(log) {
         Ok(json) => {
             if let Err(e) = fs::write(&path, json) {
-                eprintln!("distill: failed to write log: {e}");
+                eprintln!("tldr: failed to write log: {e}");
             }
         }
         Err(e) => {
-            eprintln!("distill: failed to serialize log: {e}");
+            eprintln!("tldr: failed to serialize log: {e}");
         }
     }
 }
@@ -108,11 +103,6 @@ mod tests {
             duration_ms: 500,
             exit_code: 0,
             cwd: "/home/user/project".into(),
-            hostname: "workstation".into(),
-            username: "user".into(),
-            stdin_lines: 3,
-            truncated: false,
-            original_bytes: 10,
         }
     }
 
@@ -144,7 +134,7 @@ mod tests {
 
     #[test]
     fn test_write_log_creates_file() {
-        let tmp = std::env::temp_dir().join("distill-test-logs");
+        let tmp = std::env::temp_dir().join("tldr-test-logs");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
@@ -175,8 +165,8 @@ mod tests {
     #[test]
     fn test_logs_dir_is_valid_path() {
         let dir = logs_dir();
-        // Should end with .distill/logs or distill/logs
+        // Should end with .tldr/logs or tldr/logs
         let s = dir.to_string_lossy();
-        assert!(s.contains("distill") && s.ends_with("logs"));
+        assert!(s.contains("tldr") && s.ends_with("logs"));
     }
 }
