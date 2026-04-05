@@ -38,8 +38,10 @@ pub fn build_prompt(question: &str, input: &str) -> String {
 Rules:\n\
 - Answer ONLY what the question asks. Nothing else.\n\
 - Use the same language as the question.\n\
-- No markdown. No headers. No bullet points. No formatting.\n\
-- Plain text only. Extremely short. One to three lines max.\n\
+- No markdown. No headers. No bullet points.\n\
+- Plain text only.\n\
+- Match the format the question asks for. If it asks for a list, return a list (one item per line). If it asks for yes/no, return yes/no. If it asks for a summary, be extremely brief.\n\
+- When not asked for a specific format, prefer the shortest complete answer.\n\
 - Never explain, never elaborate, never add context unless asked.\n\
 - Never ask for more input.\n\
 - If the command output is insufficient, reply only with \"tldr: Insufficient information to output anything.\"\n\
@@ -69,6 +71,7 @@ mod tests {
         assert!(r.contains("Rules:"));
         assert!(r.contains("No markdown"));
         assert!(r.contains("Plain text only"));
+        assert!(r.contains("Match the format"));
         assert!(r.contains("Question: q"));
         assert!(r.contains("Command output:\ni"));
     }
