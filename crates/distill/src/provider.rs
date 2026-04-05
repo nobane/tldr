@@ -50,7 +50,10 @@ struct OpenAIChoice {
 
 #[derive(Debug, Deserialize)]
 struct OpenAIChoiceMessage {
-    content: String,
+    // Some reasoning-model servers return `content: null` when the response
+    // is empty (e.g. when thinking tokens exhaust the budget). Tolerate that.
+    #[serde(default)]
+    content: Option<String>,
 }
 
 pub fn query_llm(config: &ResolvedConfig, prompt: &str) -> Result<String, String> {
@@ -125,7 +128,7 @@ fn query_openai(
             content: prompt.to_string(),
         }],
         temperature: 0.1,
-        max_tokens: 200,
+        max_tokens: 4096,
         stream: false,
     };
 
@@ -152,8 +155,40 @@ fn query_openai(
     parsed
         .choices
         .first()
-        .map(|c| c.message.content.trim().to_string())
+        .map(|c| {
+            let raw = c.message.content.as_deref().unwrap_or("");
+            strip_think_tags(raw).trim().to_string()
+        })
         .ok_or_else(|| "No choices in OpenAI response".to_string())
+}
+
+/// Remove `<think>...</think>` blocks that reasoning models (DeepSeek-R1,
+/// Qwen3, etc.) emit inline inside the assistant content. Also handles an
+/// unterminated `<think>` at the start (truncated output).
+fn strip_think_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    loop {
+        match rest.find("<think>") {
+            Some(start) => {
+                out.push_str(&rest[..start]);
+                let after = &rest[start + "<think>".len()..];
+                match after.find("</think>") {
+                    Some(end) => {
+                        rest = &after[end + "</think>".len()..];
+                    }
+                    None => {
+                        // Unterminated — drop everything after and stop.
+                        rest = "";
+                        break;
+                    }
+                }
+            }
+            None => break,
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
@@ -206,13 +241,13 @@ mod tests {
                 content: "hello".into(),
             }],
             temperature: 0.1,
-            max_tokens: 200,
+            max_tokens: 4096,
             stream: false,
         };
         let json: serde_json::Value = serde_json::to_value(&req).unwrap();
         assert_eq!(json["model"], "gpt-4");
         assert_eq!(json["temperature"], 0.1);
-        assert_eq!(json["max_tokens"], 200);
+        assert_eq!(json["max_tokens"], 4096);
         assert_eq!(json["stream"], false);
         assert_eq!(json["messages"][0]["role"], "user");
         assert_eq!(json["messages"][0]["content"], "hello");
@@ -229,6 +264,62 @@ mod tests {
     fn test_openai_response_deserialization() {
         let json = r#"{"choices": [{"message": {"content": "  result  "}}]}"#;
         let resp: OpenAIResponse = serde_json::from_str(json).unwrap();
-        assert_eq!(resp.choices[0].message.content.trim(), "result");
+        assert_eq!(resp.choices[0].message.content.as_deref().unwrap().trim(), "result");
+    }
+
+    #[test]
+    fn test_openai_response_null_content() {
+        // Some reasoning-model servers send content: null when thinking ate all tokens.
+        let json = r#"{"choices": [{"message": {"content": null}}]}"#;
+        let resp: OpenAIResponse = serde_json::from_str(json).unwrap();
+        assert!(resp.choices[0].message.content.is_none());
+    }
+
+    #[test]
+    fn test_openai_response_missing_content() {
+        // Field entirely absent — must not fail to parse.
+        let json = r#"{"choices": [{"message": {}}]}"#;
+        let resp: OpenAIResponse = serde_json::from_str(json).unwrap();
+        assert!(resp.choices[0].message.content.is_none());
+    }
+
+    #[test]
+    fn test_strip_think_tags_basic() {
+        assert_eq!(
+            strip_think_tags("<think>reasoning here</think>answer"),
+            "answer"
+        );
+    }
+
+    #[test]
+    fn test_strip_think_tags_no_tags() {
+        assert_eq!(strip_think_tags("just an answer"), "just an answer");
+    }
+
+    #[test]
+    fn test_strip_think_tags_multiple_blocks() {
+        assert_eq!(
+            strip_think_tags("a<think>x</think>b<think>y</think>c"),
+            "abc"
+        );
+    }
+
+    #[test]
+    fn test_strip_think_tags_unterminated() {
+        // Truncated mid-thinking — discard the orphan tail.
+        assert_eq!(strip_think_tags("prefix<think>still thinking"), "prefix");
+    }
+
+    #[test]
+    fn test_strip_think_tags_multiline() {
+        assert_eq!(
+            strip_think_tags("<think>line1\nline2\nline3</think>final"),
+            "final"
+        );
+    }
+
+    #[test]
+    fn test_strip_think_tags_empty() {
+        assert_eq!(strip_think_tags(""), "");
     }
 }

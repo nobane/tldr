@@ -51,6 +51,11 @@ static BAD_PHRASES: &[&str] = &["please provide", "wish summarized", "provided c
 
 /// Detect bad distillation. Returns true if the summary should be replaced with source.
 pub fn is_bad_distillation(source: &str, summary: &str) -> bool {
+    // Empty summary from non-empty source is a failed distillation.
+    if !source.is_empty() && summary.is_empty() {
+        return true;
+    }
+
     let summary_lower = summary.to_lowercase();
 
     // Contains bad phrases
@@ -246,7 +251,8 @@ mod tests {
 
     #[test]
     fn test_bad_distillation_empty_summary() {
-        assert!(!is_bad_distillation("source", ""));
+        // Empty summary from non-empty source should trigger fallback to source.
+        assert!(is_bad_distillation("source", ""));
     }
 
     #[test]
