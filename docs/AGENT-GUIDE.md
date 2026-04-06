@@ -136,7 +136,16 @@ tldr config                    # show all settings
 tldr config model gemma3:4b    # change model
 tldr config provider ollama    # change provider
 tldr config host http://...    # set provider URL
+tldr config thinking false     # disable thinking when summarizing
 ```
+
+Configuration is resolved in this order:
+1. CLI flags
+2. Environment variables
+3. Config file
+
+Environment variables:
+`TLDR_PROVIDER`, `TLDR_MODEL`, `TLDR_HOST`, `TLDR_API_KEY`, `TLDR_TIMEOUT_MS`, `TLDR_THINKING`
 
 Supported providers: ollama, openai, openai-compatible, lmstudio, jan, localai, vllm, sglang, llama.cpp, mlx-lm, docker-model-runner
 
