@@ -16,6 +16,7 @@ struct OllamaRequest {
 struct OllamaOptions {
     temperature: f64,
     num_predict: u32,
+    num_ctx: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,6 +86,7 @@ fn query_ollama(
         options: OllamaOptions {
             temperature: 0.1,
             num_predict: config.num_predict,
+            num_ctx: config.num_ctx,
         },
     };
 
@@ -199,6 +201,7 @@ mod tests {
             options: OllamaOptions {
                 temperature: 0.1,
                 num_predict: 4096,
+                num_ctx: 131072,
             },
         };
         let json: serde_json::Value = serde_json::to_value(&req).unwrap();
@@ -220,6 +223,7 @@ mod tests {
             options: OllamaOptions {
                 temperature: 0.1,
                 num_predict: 4096,
+                num_ctx: 131072,
             },
         };
         let json: serde_json::Value = serde_json::to_value(&req).unwrap();

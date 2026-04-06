@@ -187,6 +187,7 @@ fn main() {
         host: resolved.host.clone(),
         thinking: resolved.thinking,
         num_predict: resolved.num_predict,
+        num_ctx: resolved.num_ctx,
         max_input_bytes: resolved.max_input_bytes,
         dedup: resolved.dedup,
         dedup_threshold_bytes: resolved.dedup_threshold_bytes,

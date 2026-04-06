@@ -39,6 +39,8 @@ pub struct ConfigFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub num_predict: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub num_ctx: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_input_bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dedup: Option<bool>,
@@ -58,6 +60,7 @@ pub struct ResolvedConfig {
     pub timeout_ms: u64,
     pub thinking: bool,
     pub num_predict: u32,
+    pub num_ctx: u32,
     pub max_input_bytes: usize,
     pub dedup: bool,
     pub dedup_threshold_bytes: usize,
@@ -259,6 +262,12 @@ pub fn resolve(
         .or(file.num_predict)
         .unwrap_or(4096);
 
+    let num_ctx = env::var("TLDR_NUM_CTX")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .or(file.num_ctx)
+        .unwrap_or(131072);
+
     let max_input_bytes = env::var("TLDR_MAX_INPUT_BYTES")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -309,6 +318,7 @@ pub fn resolve(
         timeout_ms,
         thinking,
         num_predict,
+        num_ctx,
         max_input_bytes,
         dedup,
         dedup_threshold_bytes,
@@ -325,6 +335,7 @@ const KEYS: &[&str] = &[
     "timeout-ms",
     "thinking",
     "num-predict",
+    "num-ctx",
     "max-input-bytes",
     "dedup",
     "dedup-threshold-bytes",
@@ -349,6 +360,7 @@ pub fn show_all(cfg: &ConfigFile) {
     println!("timeout-ms = {}", cfg.timeout_ms.unwrap_or(90000));
     println!("thinking = {}", cfg.thinking.unwrap_or(true));
     println!("num-predict = {}", cfg.num_predict.unwrap_or(4096));
+    println!("num-ctx = {}", cfg.num_ctx.unwrap_or(131072));
     println!("max-input-bytes = {}", cfg.max_input_bytes.unwrap_or(819_200));
     println!("dedup = {}", cfg.dedup.unwrap_or(true));
     println!("dedup-threshold-bytes = {}", cfg.dedup_threshold_bytes.unwrap_or(51_200));
@@ -372,6 +384,7 @@ pub fn get_value(cfg: &ConfigFile, key: &str) -> Result<(), String> {
         "timeout-ms" => println!("{}", cfg.timeout_ms.unwrap_or(90000)),
         "thinking" => println!("{}", cfg.thinking.unwrap_or(true)),
         "num-predict" => println!("{}", cfg.num_predict.unwrap_or(4096)),
+        "num-ctx" => println!("{}", cfg.num_ctx.unwrap_or(131072)),
         "max-input-bytes" => println!("{}", cfg.max_input_bytes.unwrap_or(819_200)),
         "dedup" => println!("{}", cfg.dedup.unwrap_or(true)),
         "dedup-threshold-bytes" => println!("{}", cfg.dedup_threshold_bytes.unwrap_or(51_200)),
@@ -403,6 +416,13 @@ pub fn set_value(cfg: &mut ConfigFile, key: &str, value: &str) -> Result<(), Str
         }
         "num-predict" => {
             cfg.num_predict = Some(
+                value
+                    .parse()
+                    .map_err(|_| format!("Invalid number: {value}"))?,
+            );
+        }
+        "num-ctx" => {
+            cfg.num_ctx = Some(
                 value
                     .parse()
                     .map_err(|_| format!("Invalid number: {value}"))?,
@@ -456,6 +476,7 @@ mod tests {
             timeout_ms: Some(30000),
             thinking: Some(true),
             num_predict: Some(8192),
+            num_ctx: Some(131072),
             max_input_bytes: Some(819_200),
             dedup: Some(true),
             dedup_threshold_bytes: Some(51_200),
@@ -532,6 +553,7 @@ mod tests {
             timeout_ms: Some(15000),
             thinking: Some(true),
             num_predict: Some(16384),
+            num_ctx: Some(65536),
             max_input_bytes: Some(400_000),
             dedup: Some(false),
             dedup_threshold_bytes: Some(100_000),
