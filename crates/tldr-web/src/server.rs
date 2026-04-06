@@ -42,6 +42,7 @@ pub fn logs_dir() -> PathBuf {
 #[derive(Serialize)]
 struct RunSummary {
     id: String,
+    run_id: String,
     timestamp: String,
     question: String,
     raw_input_bytes: u64,
@@ -101,8 +102,14 @@ fn read_all_summaries() -> Vec<RunSummary> {
                     (None, None, None)
                 };
 
+            let run_id = val["run_id"]
+                .as_str()
+                .unwrap_or(&id)
+                .to_string();
+
             Some(RunSummary {
                 id,
+                run_id,
                 timestamp: val["timestamp"].as_str().unwrap_or("").to_string(),
                 question: val["question"].as_str().unwrap_or("").to_string(),
                 raw_input_bytes: val["raw_input_bytes"].as_u64().unwrap_or(0),

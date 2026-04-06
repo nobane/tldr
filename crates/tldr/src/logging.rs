@@ -35,6 +35,7 @@ pub struct DedupInfo {
 
 #[derive(Debug, Serialize)]
 pub struct RunLog {
+    pub run_id: String,
     pub timestamp: String,
     pub question: String,
     pub config: ConfigSnapshot,
@@ -107,6 +108,7 @@ mod tests {
 
     fn sample_log(question: &str) -> RunLog {
         RunLog {
+            run_id: "test-uuid-1234".into(),
             timestamp: "2025-01-15T10:30:00+00:00".into(),
             question: question.into(),
             config: ConfigSnapshot {

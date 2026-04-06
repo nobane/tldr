@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand};
 use std::io::{self, IsTerminal, Read};
 use std::process;
 use std::time::Instant;
+use uuid::Uuid;
 
 
 #[derive(Parser)]
@@ -178,6 +179,8 @@ fn main() {
     let duration_ms = start.elapsed().as_millis() as u64;
     spinner.stop();
 
+    let run_id = Uuid::new_v4().to_string();
+
     let config_snapshot = logging::ConfigSnapshot {
         provider: resolved.provider.clone(),
         model: resolved.model.clone(),
@@ -208,6 +211,7 @@ fn main() {
 
             // Log
             logging::write_log(&logging::RunLog {
+                run_id: run_id.clone(),
                 timestamp: Utc::now().to_rfc3339(),
                 question: question.clone(),
                 config: config_snapshot,
@@ -228,6 +232,7 @@ fn main() {
         Err(e) => {
             // Log failure
             logging::write_log(&logging::RunLog {
+                run_id,
                 timestamp: Utc::now().to_rfc3339(),
                 question,
                 config: config_snapshot,
