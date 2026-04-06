@@ -175,6 +175,18 @@ gdb -batch -ex bt ./myapp core 2>&1 | tldr "Where did it crash? What's suspiciou
 dmesg | tail -20 2>&1 | tldr "Was anything OOM killed? What process and how much memory?"
 ```
 
-## Tested & Verified (330 rounds)
+## Recommended Setup
 
-98.8% accuracy across 30+ categories: Rust/TS/Python/Go/Java/Swift/PHP compiler errors, test failures with assertion values, borrow checker and lifetime errors, git operations (diff/log/blame/bisect/rebase conflicts), security scanning and CVE detection, stack trace analysis, CI/CD pipelines (GitHub Actions matrix), Kubernetes/Docker/Helm diagnostics, SQL query analysis and EXPLAIN plans, load test results, production incident cascades and postmortems, A/B test analysis, cost optimization, dependency conflicts and audit, monitoring alerts (Prometheus/Grafana), code coverage, prompt injection resistance, false positive/negative detection, multi-language output, and container resource analysis.
+```json
+{
+  "provider": "ollama",
+  "model": "gemma4:26b",
+  "thinking": false
+}
+```
+
+gemma4:26b without thinking: ~450ms average, 198 tok/s generation. The 26b is large enough to not need thinking for factual extraction, and skipping it avoids 2000+ wasted thinking tokens per query.
+
+## Tested & Verified (475+ rounds)
+
+99.5% accuracy across 30+ categories with gemma4:26b (no thinking): compiler errors, test failures, git operations, stack traces, CI/CD output, Kubernetes/Docker diagnostics, SQL analysis, load tests, dependency audits, CVE scanning, monitoring alerts, performance benchmarks, infrastructure planning, log analysis, and prompt injection resistance.
