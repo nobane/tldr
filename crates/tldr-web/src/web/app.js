@@ -240,7 +240,7 @@ function runRow(r) {
   const sc = r.exit_code === 0 ? "dot-ok" : "dot-err";
   return `<tr data-id="${esc(r.id)}">
     <td class="c-time">${esc(fmtTime(r.timestamp))}</td>
-    <td class="c-q">${esc(r.question)}</td>
+    <td class="c-q"><div class="q-text">${esc(r.question)}</div><div class="q-dir">${esc(shortDir(r.cwd))}</div></td>
     <td class="c-ratio"><span class="pill ${rc}">${pct}%</span></td>
     <td class="c-io">${esc(ioStr(r))}</td>
     <td class="c-ms">${esc(fmtMs(r.duration_ms))}</td>
