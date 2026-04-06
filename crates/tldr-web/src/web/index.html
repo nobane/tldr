@@ -28,36 +28,24 @@
 
     <section class="stats-row">
       <div class="stat-card stat-primary">
-        <div class="stat-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        </div>
         <div class="stat-body">
           <div class="stat-value" id="stat-ratio">--</div>
           <div class="stat-label">avg compression</div>
         </div>
       </div>
       <div class="stat-card">
-        <div class="stat-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        </div>
         <div class="stat-body">
           <div class="stat-value" id="stat-saved">--</div>
           <div class="stat-label">tokens saved</div>
         </div>
       </div>
       <div class="stat-card">
-        <div class="stat-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        </div>
         <div class="stat-body">
           <div class="stat-value" id="stat-bytes">--</div>
           <div class="stat-label">in / out</div>
         </div>
       </div>
       <div class="stat-card">
-        <div class="stat-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        </div>
         <div class="stat-body">
           <div class="stat-value" id="stat-duration">--</div>
           <div class="stat-label">avg latency</div>
@@ -67,30 +55,40 @@
 
     <section class="table-section">
       <div class="table-header">
-        <h2>Run History</h2>
+        <div class="tab-bar">
+          <button class="tab active" data-view="all">All Runs</button>
+          <button class="tab" data-view="dirs">By Directory</button>
+        </div>
         <div class="table-controls">
-          <select id="dir-filter" class="dir-filter">
-            <option value="all">All directories</option>
-          </select>
-          <input type="text" id="search" placeholder="Filter runs..." class="search-input" autocomplete="off">
+          <input type="text" id="search" placeholder="Filter..." class="search-input" autocomplete="off">
         </div>
       </div>
-      <div class="table-wrap">
-        <table id="runs-table">
-          <thead>
-            <tr>
-              <th class="th-time">Time</th>
-              <th class="th-question">Question</th>
-              <th class="th-ratio">Ratio</th>
-              <th class="th-io">I/O</th>
-              <th class="th-dur">Latency</th>
-              <th class="th-model">Model</th>
-              <th class="th-dir">Directory</th>
-              <th class="th-status">Status</th>
-            </tr>
-          </thead>
-          <tbody id="runs-body"></tbody>
-        </table>
+
+      <div id="view-all">
+        <div class="table-wrap">
+          <table id="runs-table">
+            <thead>
+              <tr>
+                <th class="th-time">Time</th>
+                <th class="th-question">Question</th>
+                <th class="th-ratio">Ratio</th>
+                <th class="th-io">I/O</th>
+                <th class="th-dur">Latency</th>
+                <th class="th-model">Model</th>
+                <th class="th-status"></th>
+              </tr>
+            </thead>
+            <tbody id="runs-body"></tbody>
+          </table>
+        </div>
+        <div class="load-more-wrap" id="load-more-wrap" style="display:none">
+          <button class="load-more-btn" id="load-more-btn">Load more</button>
+          <span class="load-more-count" id="load-more-count"></span>
+        </div>
+      </div>
+
+      <div id="view-dirs" style="display:none">
+        <div id="dirs-list" class="dirs-list"></div>
       </div>
     </section>
   </div>
@@ -107,8 +105,7 @@
         <div class="detail-badges" id="detail-badges"></div>
       </div>
       <div class="detail-body">
-        <div class="detail-columns" id="detail-columns">
-        </div>
+        <div class="detail-columns" id="detail-columns"></div>
         <details class="prompt-details">
           <summary>Prompt Sent</summary>
           <pre id="detail-prompt"></pre>

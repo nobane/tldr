@@ -38,44 +38,100 @@ pub fn logs_dir() -> PathBuf {
         .join("logs")
 }
 
-fn read_all_logs() -> Vec<(String, serde_json::Value)> {
+/// Lightweight run summary for list endpoints (no large text fields).
+#[derive(Serialize)]
+struct RunSummary {
+    id: String,
+    timestamp: String,
+    question: String,
+    raw_input_bytes: u64,
+    summary_bytes: u64,
+    compression_ratio: f64,
+    duration_ms: u64,
+    exit_code: i64,
+    cwd: String,
+    // Config fields (new format) or top-level (old format)
+    provider: String,
+    model: String,
+    thinking: Option<bool>,
+    // Dedup summary (not the full deduped text)
+    dedup_original_bytes: Option<u64>,
+    dedup_deduped_bytes: Option<u64>,
+    dedup_lines_removed: Option<u64>,
+}
+
+fn read_all_summaries() -> Vec<RunSummary> {
     let dir = logs_dir();
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
     };
 
-    let mut logs: Vec<(String, serde_json::Value)> = entries
+    let mut logs: Vec<RunSummary> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
         .filter_map(|e| {
             let data = fs::read_to_string(e.path()).ok()?;
             let val: serde_json::Value = serde_json::from_str(&data).ok()?;
-            let id = e
-                .path()
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_string())?;
-            Some((id, val))
+            let id = e.path().file_stem()?.to_string_lossy().to_string();
+
+            // Extract config (new format) or top-level (old format)
+            let config = &val["config"];
+            let provider = config["provider"]
+                .as_str()
+                .or_else(|| val["provider"].as_str())
+                .unwrap_or("")
+                .to_string();
+            let model = config["model"]
+                .as_str()
+                .or_else(|| val["model"].as_str())
+                .unwrap_or("")
+                .to_string();
+            let thinking = config["thinking"].as_bool();
+
+            // Dedup summary
+            let dedup = &val["dedup_info"];
+            let (dedup_original_bytes, dedup_deduped_bytes, dedup_lines_removed) =
+                if dedup.is_object() {
+                    (
+                        dedup["original_bytes"].as_u64(),
+                        dedup["deduped_bytes"].as_u64(),
+                        dedup["lines_removed"].as_u64(),
+                    )
+                } else {
+                    (None, None, None)
+                };
+
+            Some(RunSummary {
+                id,
+                timestamp: val["timestamp"].as_str().unwrap_or("").to_string(),
+                question: val["question"].as_str().unwrap_or("").to_string(),
+                raw_input_bytes: val["raw_input_bytes"].as_u64().unwrap_or(0),
+                summary_bytes: val["summary_bytes"].as_u64().unwrap_or(0),
+                compression_ratio: val["compression_ratio"].as_f64().unwrap_or(0.0),
+                duration_ms: val["duration_ms"].as_u64().unwrap_or(0),
+                exit_code: val["exit_code"].as_i64().unwrap_or(0),
+                cwd: val["cwd"].as_str().unwrap_or("").to_string(),
+                provider,
+                model,
+                thinking,
+                dedup_original_bytes,
+                dedup_deduped_bytes,
+                dedup_lines_removed,
+            })
         })
         .collect();
 
-    // Sort newest first by filename (which embeds timestamp)
-    logs.sort_by(|a, b| b.0.cmp(&a.0));
+    // Sort newest first by id (which embeds timestamp)
+    logs.sort_by(|a, b| b.id.cmp(&a.id));
     logs
 }
 
-async fn api_runs() -> Json<serde_json::Value> {
-    let logs = read_all_logs();
-    let arr: Vec<serde_json::Value> = logs
-        .into_iter()
-        .map(|(id, mut val)| {
-            val.as_object_mut()
-                .map(|obj| obj.insert("id".to_string(), serde_json::Value::String(id)));
-            val
-        })
-        .collect();
-    Json(serde_json::Value::Array(arr))
+/// GET /api/runs — lightweight summaries only
+async fn api_runs() -> Json<Vec<RunSummary>> {
+    Json(read_all_summaries())
 }
 
+/// GET /api/runs/:id — full log with all text fields
 async fn api_run(Path(id): Path<String>) -> impl IntoResponse {
     let dir = logs_dir();
     let path = dir.join(format!("{id}.json"));
@@ -100,10 +156,11 @@ struct Stats {
     total_output_bytes: u64,
     avg_duration_ms: f64,
     total_duration_ms: u64,
+    dedup_count: usize,
 }
 
 async fn api_stats() -> Json<Stats> {
-    let logs = read_all_logs();
+    let logs = read_all_summaries();
     let total = logs.len();
 
     if total == 0 {
@@ -114,6 +171,7 @@ async fn api_stats() -> Json<Stats> {
             total_output_bytes: 0,
             avg_duration_ms: 0.0,
             total_duration_ms: 0,
+            dedup_count: 0,
         });
     }
 
@@ -123,12 +181,12 @@ async fn api_stats() -> Json<Stats> {
     let mut total_dur: u64 = 0;
     let mut dedup_count: usize = 0;
 
-    for (_, val) in &logs {
-        sum_ratio += val["compression_ratio"].as_f64().unwrap_or(0.0);
-        total_input += val["raw_input_bytes"].as_u64().unwrap_or(0);
-        total_output += val["summary_bytes"].as_u64().unwrap_or(0);
-        total_dur += val["duration_ms"].as_u64().unwrap_or(0);
-        if !val["dedup_info"].is_null() {
+    for run in &logs {
+        sum_ratio += run.compression_ratio;
+        total_input += run.raw_input_bytes;
+        total_output += run.summary_bytes;
+        total_dur += run.duration_ms;
+        if run.dedup_original_bytes.is_some() {
             dedup_count += 1;
         }
     }
@@ -140,6 +198,7 @@ async fn api_stats() -> Json<Stats> {
         total_output_bytes: total_output,
         avg_duration_ms: total_dur as f64 / total as f64,
         total_duration_ms: total_dur,
+        dedup_count,
     })
 }
 
@@ -174,7 +233,6 @@ pub fn build_router() -> Router {
 pub async fn run(addrs: &[String]) {
     let app = build_router();
 
-    // Bind to all specified addresses
     let mut listeners = Vec::new();
     for addr in addrs {
         match tokio::net::TcpListener::bind(addr).await {
@@ -193,7 +251,6 @@ pub async fn run(addrs: &[String]) {
         std::process::exit(1);
     }
 
-    // Serve on the first listener, spawn additional ones
     let first = listeners.remove(0);
     for listener in listeners {
         let app = app.clone();
