@@ -181,6 +181,36 @@ h1 {
   color: var(--text-secondary);
 }
 
+.table-controls {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.dir-filter {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.375rem 0.75rem;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  max-width: 220px;
+  outline: none;
+  transition: border-color 0.2s;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.5rem center;
+  padding-right: 1.75rem;
+}
+
+.dir-filter:focus {
+  border-color: var(--accent);
+}
+
 .search-input {
   background: var(--bg);
   border: 1px solid var(--border);
@@ -224,12 +254,13 @@ thead th {
   top: 0;
 }
 
-.th-time { width: 140px; }
-.th-ratio { width: 80px; }
-.th-io { width: 120px; }
-.th-dur { width: 90px; }
-.th-model { width: 110px; }
-.th-status { width: 60px; }
+.th-time { width: 130px; }
+.th-ratio { width: 70px; }
+.th-io { width: 160px; }
+.th-dur { width: 80px; }
+.th-model { width: 100px; }
+.th-dir { width: 140px; }
+.th-status { width: 50px; }
 
 tbody tr {
   cursor: pointer;
@@ -287,6 +318,15 @@ tbody td {
   font-size: 0.75rem;
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+.cell-dir {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cell-status { text-align: center; }
@@ -411,7 +451,8 @@ tbody td {
 }
 
 .badge-accent { color: var(--accent); border-color: rgba(129,140,248,0.2); }
-.badge-cwd { max-width: 300px; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.badge-dedup { color: var(--yellow); border-color: rgba(251, 191, 36, 0.2); }
+.badge-cwd { max-width: 400px; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
 
 .detail-body {
   padding: 1.25rem 1.75rem 1.5rem;
@@ -420,11 +461,19 @@ tbody td {
 }
 
 .detail-columns {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   gap: 0;
   margin-bottom: 1.25rem;
   align-items: stretch;
+}
+
+.detail-columns .detail-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-columns .detail-col-arrow {
+  flex: 0 0 auto;
 }
 
 .detail-col { min-width: 0; }

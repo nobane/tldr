@@ -7,13 +7,41 @@ use std::path::PathBuf;
 use crate::config::home_dir;
 
 #[derive(Debug, Serialize)]
+pub struct ConfigSnapshot {
+    pub provider: String,
+    pub model: String,
+    pub host: String,
+    pub thinking: bool,
+    pub num_predict: u32,
+    pub max_input_bytes: usize,
+    pub dedup: bool,
+    pub dedup_threshold_bytes: usize,
+    pub dedup_threshold_pct: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DedupInfo {
+    /// Original input size before dedup.
+    pub original_bytes: usize,
+    /// Original line count.
+    pub original_lines: usize,
+    /// Deduped input size.
+    pub deduped_bytes: usize,
+    /// Lines removed by dedup.
+    pub lines_removed: usize,
+    /// The deduped input text (what was actually sent to the LLM).
+    pub deduped_input: String,
+}
+
+#[derive(Debug, Serialize)]
 pub struct RunLog {
     pub timestamp: String,
     pub question: String,
-    pub provider: String,
-    pub model: String,
+    pub config: ConfigSnapshot,
     pub raw_input: String,
     pub raw_input_bytes: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dedup_info: Option<DedupInfo>,
     pub prompt_sent: String,
     pub summary: String,
     pub summary_bytes: usize,
@@ -73,17 +101,6 @@ pub fn write_log(log: &RunLog) {
     }
 }
 
-/// Build a log filename hash portion from a timestamp string and question.
-#[cfg(test)]
-fn log_filename(ts: &str, question: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(ts.as_bytes());
-    hasher.update(question.as_bytes());
-    let hash = format!("{:x}", hasher.finalize());
-    let hash6 = &hash[..6];
-    format!("placeholder-{hash6}.json")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,10 +109,20 @@ mod tests {
         RunLog {
             timestamp: "2025-01-15T10:30:00+00:00".into(),
             question: question.into(),
-            provider: "ollama".into(),
-            model: "gemma3:4b".into(),
+            config: ConfigSnapshot {
+                provider: "ollama".into(),
+                model: "gemma3:4b".into(),
+                host: "http://127.0.0.1:11434".into(),
+                thinking: false,
+                num_predict: 4096,
+                max_input_bytes: 819_200,
+                dedup: true,
+                dedup_threshold_bytes: 51_200,
+                dedup_threshold_pct: 1.0,
+            },
             raw_input: "some input".into(),
             raw_input_bytes: 10,
+            dedup_info: None,
             prompt_sent: "the prompt".into(),
             summary: "output".into(),
             summary_bytes: 6,
@@ -112,9 +139,27 @@ mod tests {
         let json = serde_json::to_string_pretty(&log).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed["question"], "what is this?");
-        assert_eq!(parsed["provider"], "ollama");
+        assert_eq!(parsed["config"]["provider"], "ollama");
+        assert_eq!(parsed["config"]["thinking"], false);
         assert_eq!(parsed["exit_code"], 0);
         assert_eq!(parsed["duration_ms"], 500);
+        assert!(parsed["dedup_info"].is_null());
+    }
+
+    #[test]
+    fn test_log_with_dedup_info() {
+        let mut log = sample_log("test");
+        log.dedup_info = Some(DedupInfo {
+            original_bytes: 312000,
+            original_lines: 1896,
+            deduped_bytes: 42000,
+            lines_removed: 1571,
+            deduped_input: "deduped content".into(),
+        });
+        let json = serde_json::to_string_pretty(&log).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed["dedup_info"]["original_bytes"], 312000);
+        assert_eq!(parsed["dedup_info"]["lines_removed"], 1571);
     }
 
     #[test]
@@ -138,7 +183,6 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
-        // We can't easily override logs_dir(), but we can test the serialization path
         let log = sample_log("test question");
         let json = serde_json::to_string_pretty(&log).unwrap();
         let path = tmp.join("test.json");
@@ -152,20 +196,8 @@ mod tests {
     }
 
     #[test]
-    fn test_log_filename_format() {
-        let name = log_filename("2025-01-15T10:30:00+00:00", "hello");
-        assert!(name.starts_with("placeholder-"));
-        assert!(name.ends_with(".json"));
-        // Hash portion is 6 hex chars
-        let hash_part = &name["placeholder-".len()..name.len() - 5];
-        assert_eq!(hash_part.len(), 6);
-        assert!(hash_part.chars().all(|c| c.is_ascii_hexdigit()));
-    }
-
-    #[test]
     fn test_logs_dir_is_valid_path() {
         let dir = logs_dir();
-        // Should end with .tldr/logs or tldr/logs
         let s = dir.to_string_lossy();
         assert!(s.contains("tldr") && s.ends_with("logs"));
     }

@@ -84,7 +84,7 @@ fn query_ollama(
         think: config.thinking,
         options: OllamaOptions {
             temperature: 0.1,
-            num_predict: 4096,
+            num_predict: config.num_predict,
         },
     };
 
@@ -128,7 +128,7 @@ fn query_openai(
             content: prompt.to_string(),
         }],
         temperature: 0.1,
-        max_tokens: 4096,
+        max_tokens: config.num_predict,
         stream: false,
     };
 

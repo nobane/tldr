@@ -69,6 +69,9 @@
       <div class="table-header">
         <h2>Run History</h2>
         <div class="table-controls">
+          <select id="dir-filter" class="dir-filter">
+            <option value="all">All directories</option>
+          </select>
           <input type="text" id="search" placeholder="Filter runs..." class="search-input" autocomplete="off">
         </div>
       </div>
@@ -82,6 +85,7 @@
               <th class="th-io">I/O</th>
               <th class="th-dur">Latency</th>
               <th class="th-model">Model</th>
+              <th class="th-dir">Directory</th>
               <th class="th-status">Status</th>
             </tr>
           </thead>
@@ -103,24 +107,7 @@
         <div class="detail-badges" id="detail-badges"></div>
       </div>
       <div class="detail-body">
-        <div class="detail-columns">
-          <div class="detail-col">
-            <div class="col-header">
-              <h3>Raw Input</h3>
-              <span class="byte-badge" id="detail-in-bytes"></span>
-            </div>
-            <pre id="detail-input"></pre>
-          </div>
-          <div class="detail-col detail-col-arrow">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" opacity="0.3"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-          </div>
-          <div class="detail-col">
-            <div class="col-header">
-              <h3>Summary</h3>
-              <span class="byte-badge" id="detail-out-bytes"></span>
-            </div>
-            <pre id="detail-summary"></pre>
-          </div>
+        <div class="detail-columns" id="detail-columns">
         </div>
         <details class="prompt-details">
           <summary>Prompt Sent</summary>

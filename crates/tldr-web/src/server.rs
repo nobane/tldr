@@ -121,12 +121,16 @@ async fn api_stats() -> Json<Stats> {
     let mut total_input: u64 = 0;
     let mut total_output: u64 = 0;
     let mut total_dur: u64 = 0;
+    let mut dedup_count: usize = 0;
 
     for (_, val) in &logs {
         sum_ratio += val["compression_ratio"].as_f64().unwrap_or(0.0);
         total_input += val["raw_input_bytes"].as_u64().unwrap_or(0);
         total_output += val["summary_bytes"].as_u64().unwrap_or(0);
         total_dur += val["duration_ms"].as_u64().unwrap_or(0);
+        if !val["dedup_info"].is_null() {
+            dedup_count += 1;
+        }
     }
 
     Json(Stats {
