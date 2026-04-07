@@ -12,11 +12,12 @@ use std::process;
 use std::time::Instant;
 use uuid::Uuid;
 
+const DEFAULT_QUESTION: &str = "Summarize the command output in the most concise, useful way possible.";
 
 #[derive(Parser)]
 #[command(name = "tldr", version, about = "Pipe command output through a local LLM to compress/summarize it.")]
 struct Cli {
-    /// The question to ask about stdin
+    /// The question to ask about stdin (optional; defaults to a concise summary request)
     question: Option<String>,
 
     /// LLM provider
@@ -63,6 +64,10 @@ enum Commands {
     },
 }
 
+fn resolve_question(question: Option<String>) -> String {
+    question.unwrap_or_else(|| DEFAULT_QUESTION.to_string())
+}
+
 fn main() {
     let cli = Cli::parse();
 
@@ -86,17 +91,7 @@ fn main() {
         return;
     }
 
-    // Must have a question for tldr mode
-    let question = match &cli.question {
-        Some(q) => q.clone(),
-        None => {
-            eprintln!("tldr: missing question argument");
-            eprintln!("Usage: command | tldr \"question\"");
-            eprintln!("       tldr config [key] [value]");
-            eprintln!("       tldr --help");
-            process::exit(2);
-        }
-    };
+    let question = resolve_question(cli.question.clone());
 
     // Check if stdin is a TTY (no pipe)
     if io::stdin().is_terminal() {
@@ -257,5 +252,21 @@ fn main() {
             eprintln!("tldr: {e}");
             process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_question_uses_default_when_none() {
+        assert_eq!(resolve_question(None), DEFAULT_QUESTION);
+    }
+
+    #[test]
+    fn resolve_question_preserves_explicit_question() {
+        let question = "What is the version?".to_string();
+        assert_eq!(resolve_question(Some(question.clone())), question);
     }
 }
