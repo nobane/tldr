@@ -6,7 +6,7 @@ mod spinner;
 mod text;
 
 use chrono::Utc;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use std::io::{self, IsTerminal, Read};
 use std::process;
 use std::time::Instant;
@@ -91,13 +91,22 @@ fn main() {
         return;
     }
 
-    let question = resolve_question(cli.question.clone());
+    let stdin_is_terminal = io::stdin().is_terminal();
+    let has_stdin = !stdin_is_terminal;
 
-    // Check if stdin is a TTY (no pipe)
-    if io::stdin().is_terminal() {
+    if !has_stdin {
+        if cli.question.is_none() {
+            let mut cmd = Cli::command();
+            cmd.print_help().unwrap();
+            println!();
+            process::exit(2);
+        }
+
         eprintln!("tldr: no input on stdin (pipe a command into tldr)");
         process::exit(2);
     }
+
+    let question = resolve_question(cli.question.clone());
 
     // Read stdin
     let mut raw_input = String::new();
