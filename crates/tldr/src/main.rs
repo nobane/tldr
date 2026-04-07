@@ -147,6 +147,31 @@ fn main() {
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
+    // Check if input will overflow the context window.
+    // Reserve 20% of context for prompt template, output, and safety margin.
+    let usable_tokens = (resolved.num_ctx as f64 * 0.80) as u32;
+    // Conservative: ~2.6 bytes per token for gemma on mixed content.
+    let estimated_tokens = ((normalized.len() as f64) / 2.6) as u32;
+
+    if estimated_tokens > usable_tokens {
+        // Save to temp file and print structured error for the calling agent
+        let hash = &Uuid::new_v4().to_string()[..8];
+        let tmp_path = format!("/tmp/tldr-{hash}.txt");
+        if let Err(e) = std::fs::write(&tmp_path, &normalized) {
+            eprintln!("tldr: failed to write temp file: {e}");
+            process::exit(1);
+        }
+
+        let input_kb = normalized.len() / 1024;
+        let ctx_k = usable_tokens / 1024;
+        println!(
+            "tldr: input too large for context window ({input_kb}KB input \u{2248} {estimated_tokens} tokens, context window {ctx_k}K tokens).\n\
+             Output saved to {tmp_path}\n\
+             Try: pre-filter with grep, use head/tail, or read the file in chunks. Be token-efficient."
+        );
+        process::exit(0);
+    }
+
     // Build prompt
     let llm_prompt = prompt::build_prompt(&question, &normalized, resolved.max_input_bytes);
 
