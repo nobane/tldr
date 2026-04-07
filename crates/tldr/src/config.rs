@@ -42,12 +42,6 @@ pub struct ConfigFile {
     pub num_ctx: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_input_bytes: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dedup: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dedup_threshold_bytes: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dedup_threshold_pct: Option<f64>,
 }
 
 /// Resolved config with all defaults applied.
@@ -62,9 +56,6 @@ pub struct ResolvedConfig {
     pub num_predict: u32,
     pub num_ctx: u32,
     pub max_input_bytes: usize,
-    pub dedup: bool,
-    pub dedup_threshold_bytes: usize,
-    pub dedup_threshold_pct: f64,
 }
 
 /// Cross-platform config file path.
@@ -274,24 +265,6 @@ pub fn resolve(
         .or(file.max_input_bytes)
         .unwrap_or(819_200);
 
-    let dedup = env::var("TLDR_DEDUP")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .or(file.dedup)
-        .unwrap_or(true);
-
-    let dedup_threshold_bytes = env::var("TLDR_DEDUP_THRESHOLD_BYTES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .or(file.dedup_threshold_bytes)
-        .unwrap_or(51_200); // 50KB
-
-    let dedup_threshold_pct = env::var("TLDR_DEDUP_THRESHOLD_PCT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .or(file.dedup_threshold_pct)
-        .unwrap_or(1.0);
-
     // Validate required fields
     let mut missing = Vec::new();
     if model.is_none() {
@@ -320,9 +293,6 @@ pub fn resolve(
         num_predict,
         num_ctx,
         max_input_bytes,
-        dedup,
-        dedup_threshold_bytes,
-        dedup_threshold_pct,
     })
 }
 
@@ -337,9 +307,6 @@ const KEYS: &[&str] = &[
     "num-predict",
     "num-ctx",
     "max-input-bytes",
-    "dedup",
-    "dedup-threshold-bytes",
-    "dedup-threshold-pct",
 ];
 
 pub fn show_all(cfg: &ConfigFile) {
@@ -362,9 +329,6 @@ pub fn show_all(cfg: &ConfigFile) {
     println!("num-predict = {}", cfg.num_predict.unwrap_or(4096));
     println!("num-ctx = {}", cfg.num_ctx.unwrap_or(131072));
     println!("max-input-bytes = {}", cfg.max_input_bytes.unwrap_or(819_200));
-    println!("dedup = {}", cfg.dedup.unwrap_or(true));
-    println!("dedup-threshold-bytes = {}", cfg.dedup_threshold_bytes.unwrap_or(51_200));
-    println!("dedup-threshold-pct = {}", cfg.dedup_threshold_pct.unwrap_or(1.0));
     println!("\nConfig file: {}", config_path().display());
 }
 
@@ -386,9 +350,6 @@ pub fn get_value(cfg: &ConfigFile, key: &str) -> Result<(), String> {
         "num-predict" => println!("{}", cfg.num_predict.unwrap_or(4096)),
         "num-ctx" => println!("{}", cfg.num_ctx.unwrap_or(131072)),
         "max-input-bytes" => println!("{}", cfg.max_input_bytes.unwrap_or(819_200)),
-        "dedup" => println!("{}", cfg.dedup.unwrap_or(true)),
-        "dedup-threshold-bytes" => println!("{}", cfg.dedup_threshold_bytes.unwrap_or(51_200)),
-        "dedup-threshold-pct" => println!("{}", cfg.dedup_threshold_pct.unwrap_or(1.0)),
         _ => return Err(format!("Unknown key: {key}. Valid keys: {}", KEYS.join(", "))),
     }
     Ok(())
@@ -435,27 +396,6 @@ pub fn set_value(cfg: &mut ConfigFile, key: &str, value: &str) -> Result<(), Str
                     .map_err(|_| format!("Invalid number: {value}"))?,
             );
         }
-        "dedup" => {
-            cfg.dedup = Some(
-                value
-                    .parse()
-                    .map_err(|_| format!("Invalid bool: {value}"))?,
-            );
-        }
-        "dedup-threshold-bytes" => {
-            cfg.dedup_threshold_bytes = Some(
-                value
-                    .parse()
-                    .map_err(|_| format!("Invalid number: {value}"))?,
-            );
-        }
-        "dedup-threshold-pct" => {
-            cfg.dedup_threshold_pct = Some(
-                value
-                    .parse()
-                    .map_err(|_| format!("Invalid number: {value}"))?,
-            );
-        }
         _ => return Err(format!("Unknown key: {key}. Valid keys: {}", KEYS.join(", "))),
     }
     save_config_file(cfg).map_err(|e| format!("Failed to save config: {e}"))?;
@@ -478,9 +418,6 @@ mod tests {
             num_predict: Some(8192),
             num_ctx: Some(131072),
             max_input_bytes: Some(819_200),
-            dedup: Some(true),
-            dedup_threshold_bytes: Some(51_200),
-            dedup_threshold_pct: Some(1.0),
         };
         let json = serde_json::to_string(&cfg).unwrap();
         let parsed: ConfigFile = serde_json::from_str(&json).unwrap();
@@ -555,9 +492,6 @@ mod tests {
             num_predict: Some(16384),
             num_ctx: Some(65536),
             max_input_bytes: Some(400_000),
-            dedup: Some(false),
-            dedup_threshold_bytes: Some(100_000),
-            dedup_threshold_pct: Some(2.0),
         };
         let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "lmstudio");

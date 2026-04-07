@@ -34,10 +34,7 @@ function esc(s) {
   return d.innerHTML;
 }
 function ioStr(r) {
-  const A = " \u2192 ";
-  if (r.dedup_original_bytes)
-    return fmtC(r.dedup_original_bytes) + A + fmtC(r.dedup_deduped_bytes) + A + fmtC(r.summary_bytes);
-  return fmtC(r.raw_input_bytes) + A + fmtC(r.summary_bytes);
+  return fmtC(r.raw_input_bytes) + " \u2192 " + fmtC(r.summary_bytes);
 }
 function rClass(ratio) {
   const p = (ratio || 0) * 100;
@@ -430,10 +427,6 @@ async function renderRunView(route) {
     if (run.exit_code !== 0) badges += `<span class="badge err">exit ${run.exit_code}</span>`;
     if (config.thinking != null) badges += `<span class="badge">${config.thinking ? "thinking" : "no-think"}</span>`;
     if (config.num_predict) badges += `<span class="badge">predict:${config.num_predict}</span>`;
-    if (run.dedup_info) {
-      const d = run.dedup_info;
-      badges += `<span class="badge dedup">dedup: -${d.lines_removed} lines (${fmt(d.original_bytes)} \u2192 ${fmt(d.deduped_bytes)})</span>`;
-    }
     const cwd = run.cwd || "";
     if (cwd) {
       const dirHash = buildHash("dir", { dir: cwd });
@@ -443,21 +436,10 @@ async function renderRunView(route) {
 
     const arrowSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" opacity="0.25"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
 
-    let columns;
-    if (run.dedup_info && run.dedup_info.deduped_input) {
-      const d = run.dedup_info;
-      columns =
-        col("Raw Input", fmt(d.original_bytes), run.raw_input) +
-        `<div class="col-arrow">${arrowSvg}</div>` +
-        col("Deduped", fmt(d.deduped_bytes), d.deduped_input) +
-        `<div class="col-arrow">${arrowSvg}</div>` +
-        col("Summary", fmt(run.summary_bytes), run.summary);
-    } else {
-      columns =
-        col("Raw Input", fmt(run.raw_input_bytes), run.raw_input) +
-        `<div class="col-arrow">${arrowSvg}</div>` +
-        col("Summary", fmt(run.summary_bytes), run.summary);
-    }
+    const columns =
+      col("Raw Input", fmt(run.raw_input_bytes), run.raw_input) +
+      `<div class="col-arrow">${arrowSvg}</div>` +
+      col("Summary", fmt(run.summary_bytes), run.summary);
 
     // Remove existing overlay if any
     const old = document.getElementById("overlay");

@@ -15,23 +15,6 @@ pub struct ConfigSnapshot {
     pub num_predict: u32,
     pub num_ctx: u32,
     pub max_input_bytes: usize,
-    pub dedup: bool,
-    pub dedup_threshold_bytes: usize,
-    pub dedup_threshold_pct: f64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct DedupInfo {
-    /// Original input size before dedup.
-    pub original_bytes: usize,
-    /// Original line count.
-    pub original_lines: usize,
-    /// Deduped input size.
-    pub deduped_bytes: usize,
-    /// Lines removed by dedup.
-    pub lines_removed: usize,
-    /// The deduped input text (what was actually sent to the LLM).
-    pub deduped_input: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -42,8 +25,6 @@ pub struct RunLog {
     pub config: ConfigSnapshot,
     pub raw_input: String,
     pub raw_input_bytes: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dedup_info: Option<DedupInfo>,
     pub prompt_sent: String,
     pub summary: String,
     pub summary_bytes: usize,
@@ -120,13 +101,9 @@ mod tests {
                 num_predict: 4096,
                 num_ctx: 131072,
                 max_input_bytes: 819_200,
-                dedup: true,
-                dedup_threshold_bytes: 51_200,
-                dedup_threshold_pct: 1.0,
             },
             raw_input: "some input".into(),
             raw_input_bytes: 10,
-            dedup_info: None,
             prompt_sent: "the prompt".into(),
             summary: "output".into(),
             summary_bytes: 6,
@@ -147,23 +124,6 @@ mod tests {
         assert_eq!(parsed["config"]["thinking"], false);
         assert_eq!(parsed["exit_code"], 0);
         assert_eq!(parsed["duration_ms"], 500);
-        assert!(parsed["dedup_info"].is_null());
-    }
-
-    #[test]
-    fn test_log_with_dedup_info() {
-        let mut log = sample_log("test");
-        log.dedup_info = Some(DedupInfo {
-            original_bytes: 312000,
-            original_lines: 1896,
-            deduped_bytes: 42000,
-            lines_removed: 1571,
-            deduped_input: "deduped content".into(),
-        });
-        let json = serde_json::to_string_pretty(&log).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed["dedup_info"]["original_bytes"], 312000);
-        assert_eq!(parsed["dedup_info"]["lines_removed"], 1571);
     }
 
     #[test]

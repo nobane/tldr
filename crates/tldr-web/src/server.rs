@@ -55,10 +55,6 @@ struct RunSummary {
     provider: String,
     model: String,
     thinking: Option<bool>,
-    // Dedup summary (not the full deduped text)
-    dedup_original_bytes: Option<u64>,
-    dedup_deduped_bytes: Option<u64>,
-    dedup_lines_removed: Option<u64>,
 }
 
 fn read_all_summaries() -> Vec<RunSummary> {
@@ -89,19 +85,6 @@ fn read_all_summaries() -> Vec<RunSummary> {
                 .to_string();
             let thinking = config["thinking"].as_bool();
 
-            // Dedup summary
-            let dedup = &val["dedup_info"];
-            let (dedup_original_bytes, dedup_deduped_bytes, dedup_lines_removed) =
-                if dedup.is_object() {
-                    (
-                        dedup["original_bytes"].as_u64(),
-                        dedup["deduped_bytes"].as_u64(),
-                        dedup["lines_removed"].as_u64(),
-                    )
-                } else {
-                    (None, None, None)
-                };
-
             let run_id = val["run_id"]
                 .as_str()
                 .unwrap_or(&id)
@@ -121,9 +104,6 @@ fn read_all_summaries() -> Vec<RunSummary> {
                 provider,
                 model,
                 thinking,
-                dedup_original_bytes,
-                dedup_deduped_bytes,
-                dedup_lines_removed,
             })
         })
         .collect();
@@ -163,7 +143,6 @@ struct Stats {
     total_output_bytes: u64,
     avg_duration_ms: f64,
     total_duration_ms: u64,
-    dedup_count: usize,
 }
 
 async fn api_stats() -> Json<Stats> {
@@ -178,7 +157,6 @@ async fn api_stats() -> Json<Stats> {
             total_output_bytes: 0,
             avg_duration_ms: 0.0,
             total_duration_ms: 0,
-            dedup_count: 0,
         });
     }
 
@@ -186,16 +164,11 @@ async fn api_stats() -> Json<Stats> {
     let mut total_input: u64 = 0;
     let mut total_output: u64 = 0;
     let mut total_dur: u64 = 0;
-    let mut dedup_count: usize = 0;
-
     for run in &logs {
         sum_ratio += run.compression_ratio;
         total_input += run.raw_input_bytes;
         total_output += run.summary_bytes;
         total_dur += run.duration_ms;
-        if run.dedup_original_bytes.is_some() {
-            dedup_count += 1;
-        }
     }
 
     Json(Stats {
@@ -205,7 +178,6 @@ async fn api_stats() -> Json<Stats> {
         total_output_bytes: total_output,
         avg_duration_ms: total_dur as f64 / total as f64,
         total_duration_ms: total_dur,
-        dedup_count,
     })
 }
 

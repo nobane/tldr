@@ -1,5 +1,4 @@
 mod config;
-mod dedup;
 mod logging;
 mod prompt;
 mod provider;
@@ -148,29 +147,8 @@ fn main() {
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
-    // Dedup if enabled and input exceeds threshold
-    let (llm_input, dedup_info) = if resolved.dedup
-        && normalized.len() >= resolved.dedup_threshold_bytes
-    {
-        let result = dedup::dedup(&normalized, resolved.dedup_threshold_pct);
-        if result.lines_removed > 0 {
-            let info = logging::DedupInfo {
-                original_bytes: normalized.len(),
-                original_lines: result.original_lines,
-                deduped_bytes: result.text.len(),
-                lines_removed: result.lines_removed,
-                deduped_input: result.text.clone(),
-            };
-            (result.text, Some(info))
-        } else {
-            (normalized.clone(), None)
-        }
-    } else {
-        (normalized.clone(), None)
-    };
-
     // Build prompt
-    let llm_prompt = prompt::build_prompt(&question, &llm_input, resolved.max_input_bytes);
+    let llm_prompt = prompt::build_prompt(&question, &normalized, resolved.max_input_bytes);
 
     // Query LLM with spinner
     let spinner = spinner::Spinner::start("summarizing...");
@@ -189,25 +167,20 @@ fn main() {
         num_predict: resolved.num_predict,
         num_ctx: resolved.num_ctx,
         max_input_bytes: resolved.max_input_bytes,
-        dedup: resolved.dedup,
-        dedup_threshold_bytes: resolved.dedup_threshold_bytes,
-        dedup_threshold_pct: resolved.dedup_threshold_pct,
     };
 
     match result {
         Ok(summary) => {
-            let output = if text::is_bad_distillation(&llm_input, &summary) {
-                llm_input.clone()
+            let output = if text::is_bad_distillation(&normalized, &summary) {
+                normalized.clone()
             } else {
                 summary.clone()
             };
 
-            // Compression ratio based on original input, not deduped
-            let original_bytes = normalized.len();
-            let compression_ratio = if original_bytes == 0 {
+            let compression_ratio = if normalized.is_empty() {
                 0.0
             } else {
-                1.0 - (output.len() as f64 / original_bytes as f64)
+                1.0 - (output.len() as f64 / normalized.len() as f64)
             };
 
             // Log
@@ -218,7 +191,6 @@ fn main() {
                 config: config_snapshot,
                 raw_input: normalized.clone(),
                 raw_input_bytes: normalized.len(),
-                dedup_info,
                 prompt_sent: llm_prompt.clone(),
                 summary: output.clone(),
                 summary_bytes: output.len(),
@@ -239,7 +211,6 @@ fn main() {
                 config: config_snapshot,
                 raw_input: normalized.clone(),
                 raw_input_bytes: normalized.len(),
-                dedup_info,
                 prompt_sent: llm_prompt.clone(),
                 summary: String::new(),
                 summary_bytes: 0,
