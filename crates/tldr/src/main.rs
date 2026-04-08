@@ -43,6 +43,10 @@ struct Cli {
     #[arg(long, value_name = "BOOL")]
     thinking: Option<bool>,
 
+    /// Ollama keep_alive duration (e.g. "-1", "5m", "24h")
+    #[arg(long, value_name = "DURATION", allow_hyphen_values = true)]
+    keep_alive: Option<String>,
+
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -54,6 +58,7 @@ enum Commands {
         /// Config key
         key: Option<String>,
         /// Config value to set
+        #[arg(allow_hyphen_values = true)]
         value: Option<String>,
     },
 }
@@ -122,7 +127,7 @@ fn main() {
 
     // Resolve and validate config
     let file_cfg = config::load_config_file();
-    let resolved = match config::resolve(
+    let mut resolved = match config::resolve(
         &file_cfg,
         cli.provider.as_deref(),
         cli.model.as_deref(),
@@ -137,6 +142,10 @@ fn main() {
             process::exit(2);
         }
     };
+
+    if let Some(ka) = cli.keep_alive {
+        resolved.keep_alive = Some(ka);
+    }
 
     if let Err(e) = config::validate_provider(&resolved.provider) {
         eprintln!("tldr: {e}");

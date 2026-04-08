@@ -42,6 +42,8 @@ pub struct ConfigFile {
     pub num_ctx: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_input_bytes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<String>,
 }
 
 /// Resolved config with all defaults applied.
@@ -56,6 +58,7 @@ pub struct ResolvedConfig {
     pub num_predict: u32,
     pub num_ctx: u32,
     pub max_input_bytes: usize,
+    pub keep_alive: Option<String>,
 }
 
 /// Cross-platform config file path.
@@ -265,6 +268,10 @@ pub fn resolve(
         .or(file.max_input_bytes)
         .unwrap_or(819_200);
 
+    let keep_alive = env::var("TLDR_KEEP_ALIVE")
+        .ok()
+        .or_else(|| file.keep_alive.clone());
+
     // Validate required fields
     let mut missing = Vec::new();
     if model.is_none() {
@@ -293,6 +300,7 @@ pub fn resolve(
         num_predict,
         num_ctx,
         max_input_bytes,
+        keep_alive,
     })
 }
 
@@ -307,6 +315,7 @@ const KEYS: &[&str] = &[
     "num-predict",
     "num-ctx",
     "max-input-bytes",
+    "keep-alive",
 ];
 
 pub fn show_all(cfg: &ConfigFile) {
@@ -329,6 +338,7 @@ pub fn show_all(cfg: &ConfigFile) {
     println!("num-predict = {}", cfg.num_predict.unwrap_or(4096));
     println!("num-ctx = {}", cfg.num_ctx.unwrap_or(131072));
     println!("max-input-bytes = {}", cfg.max_input_bytes.unwrap_or(819_200));
+    println!("keep-alive = {}", cfg.keep_alive.as_deref().unwrap_or("(not set)"));
     println!("\nConfig file: {}", config_path().display());
 }
 
@@ -350,6 +360,7 @@ pub fn get_value(cfg: &ConfigFile, key: &str) -> Result<(), String> {
         "num-predict" => println!("{}", cfg.num_predict.unwrap_or(4096)),
         "num-ctx" => println!("{}", cfg.num_ctx.unwrap_or(131072)),
         "max-input-bytes" => println!("{}", cfg.max_input_bytes.unwrap_or(819_200)),
+        "keep-alive" => println!("{}", cfg.keep_alive.as_deref().unwrap_or("")),
         _ => return Err(format!("Unknown key: {key}. Valid keys: {}", KEYS.join(", "))),
     }
     Ok(())
@@ -396,6 +407,7 @@ pub fn set_value(cfg: &mut ConfigFile, key: &str, value: &str) -> Result<(), Str
                     .map_err(|_| format!("Invalid number: {value}"))?,
             );
         }
+        "keep-alive" => cfg.keep_alive = Some(value.to_string()),
         _ => return Err(format!("Unknown key: {key}. Valid keys: {}", KEYS.join(", "))),
     }
     save_config_file(cfg).map_err(|e| format!("Failed to save config: {e}"))?;
@@ -418,6 +430,7 @@ mod tests {
             num_predict: Some(8192),
             num_ctx: Some(131072),
             max_input_bytes: Some(819_200),
+            keep_alive: Some("-1".into()),
         };
         let json = serde_json::to_string(&cfg).unwrap();
         let parsed: ConfigFile = serde_json::from_str(&json).unwrap();
@@ -492,6 +505,7 @@ mod tests {
             num_predict: Some(16384),
             num_ctx: Some(65536),
             max_input_bytes: Some(400_000),
+            keep_alive: Some("5m".into()),
         };
         let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "lmstudio");

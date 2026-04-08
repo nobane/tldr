@@ -75,8 +75,10 @@ pub fn is_bad_distillation(source: &str, summary: &str) -> bool {
         return true;
     }
 
-    // Summary is >40 chars longer than source
-    if summary.len() > source.len() + 40 {
+    // Summary is much longer than source — model is expanding, not summarizing.
+    // Only apply when source is long enough that compression is expected (>=200 chars).
+    // For short inputs the model is explaining/analyzing, so longer output is normal.
+    if source.len() >= 200 && summary.len() > source.len() + 40 {
         return true;
     }
 
@@ -241,11 +243,20 @@ mod tests {
     }
 
     #[test]
-    fn test_bad_distillation_summary_much_longer() {
-        assert!(is_bad_distillation(
+    fn test_bad_distillation_summary_much_longer_short_source() {
+        // Short source (<200 chars) — longer summary is fine (explaining, not compressing)
+        assert!(!is_bad_distillation(
             "short",
             "this summary is way longer than the source text by more than forty characters easily"
         ));
+    }
+
+    #[test]
+    fn test_bad_distillation_summary_much_longer_long_source() {
+        // Long source (>=200 chars) — summary much longer means model is expanding
+        let source = "x".repeat(200);
+        let summary = "y".repeat(250); // 250 > 200 + 40
+        assert!(is_bad_distillation(&source, &summary));
     }
 
     #[test]
@@ -256,11 +267,9 @@ mod tests {
 
     #[test]
     fn test_bad_distillation_empty_source() {
-        // Empty source, non-empty summary > 40 chars longer
-        assert!(is_bad_distillation(
-            "",
-            "this is a summary that is way too long for an empty source obviously"
-        ));
+        // Empty source with non-empty summary — doesn't trigger any check
+        // (in practice main.rs exits on empty input, so this path is unreachable)
+        assert!(!is_bad_distillation("", "some summary"));
     }
 
     #[test]

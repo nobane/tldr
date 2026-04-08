@@ -10,6 +10,21 @@ struct OllamaRequest {
     // The `think` field is always serialized. Non-thinking models ignore it.
     think: bool,
     options: OllamaOptions,
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "serialize_keep_alive")]
+    keep_alive: Option<String>,
+}
+
+fn serialize_keep_alive<S: serde::Serializer>(val: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
+    match val {
+        Some(v) => {
+            if let Ok(n) = v.parse::<i64>() {
+                s.serialize_i64(n)
+            } else {
+                s.serialize_str(v)
+            }
+        }
+        None => s.serialize_none(),
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -88,6 +103,7 @@ fn query_ollama(
             num_predict: config.num_predict,
             num_ctx: config.num_ctx,
         },
+        keep_alive: config.keep_alive.clone(),
     };
 
     let mut req = client.post(&url).json(&body);
@@ -203,6 +219,7 @@ mod tests {
                 num_predict: 4096,
                 num_ctx: 131072,
             },
+            keep_alive: Some("-1".into()),
         };
         let json: serde_json::Value = serde_json::to_value(&req).unwrap();
         assert_eq!(json["model"], "gemma3:4b");
@@ -211,10 +228,11 @@ mod tests {
         assert_eq!(json["think"], true);
         assert_eq!(json["options"]["temperature"], 0.1);
         assert_eq!(json["options"]["num_predict"], 4096);
+        assert_eq!(json["keep_alive"], "-1");
     }
 
     #[test]
-    fn test_ollama_request_think_false() {
+    fn test_ollama_request_no_keep_alive() {
         let req = OllamaRequest {
             model: "test".into(),
             prompt: "p".into(),
@@ -225,9 +243,11 @@ mod tests {
                 num_predict: 4096,
                 num_ctx: 131072,
             },
+            keep_alive: None,
         };
         let json: serde_json::Value = serde_json::to_value(&req).unwrap();
         assert_eq!(json["think"], false);
+        assert!(json.get("keep_alive").is_none());
     }
 
     #[test]
