@@ -546,25 +546,15 @@ async function renderUnderlyingView(route) {
 // Adoption View
 // ============================================================================
 const ADOPT_FILTERS = [
-  { key: "all", label: "All" },
-  { key: "bash", label: "Bash" },
-  { key: "bash-no-tldr", label: "Bash (no tldr)" },
-  { key: "bash-tldr", label: "Bash (tldr)" },
-  { key: "read", label: "Read" },
-  { key: "edit", label: "Edit/Write" },
-  { key: "mcp", label: "MCP" },
-  { key: "other", label: "Other" },
+  { key: "all", label: "All Bash" },
+  { key: "no-tldr", label: "Without tldr" },
+  { key: "tldr", label: "With tldr" },
 ];
 
 function matchesAdoptFilter(c, f) {
   if (f === "all") return true;
-  if (f === "bash") return c.tool_name === "Bash";
-  if (f === "bash-no-tldr") return c.tool_name === "Bash" && !c.uses_tldr;
-  if (f === "bash-tldr") return c.tool_name === "Bash" && c.uses_tldr;
-  if (f === "read") return c.tool_name === "Read";
-  if (f === "edit") return c.tool_name === "Edit" || c.tool_name === "Write";
-  if (f === "mcp") return toolCat(c.tool_name) === "mcp";
-  if (f === "other") return toolCat(c.tool_name) === "other";
+  if (f === "no-tldr") return !c.uses_tldr;
+  if (f === "tldr") return c.uses_tldr;
   return true;
 }
 
@@ -577,25 +567,28 @@ function filterBySince(items, since) {
 function adoptStats(calls) {
   const total = calls.length;
   const totalOut = calls.reduce((s, c) => s + c.output_bytes, 0);
-  const bash = calls.filter(c => c.tool_name === "Bash");
-  const bashOut = bash.reduce((s, c) => s + c.output_bytes, 0);
-  const tldr = bash.filter(c => c.uses_tldr).length;
+  const tldr = calls.filter(c => c.uses_tldr);
+  const noTldr = calls.filter(c => !c.uses_tldr);
+  const tldrOut = tldr.reduce((s, c) => s + c.output_bytes, 0);
+  const rawOut = noTldr.reduce((s, c) => s + c.output_bytes, 0);
   return {
-    total, totalOut, bashCount: bash.length, bashOut,
-    tldrCount: tldr,
-    tldrPct: bash.length > 0 ? (tldr / bash.length) * 100 : 0,
-    avgBash: bash.length > 0 ? bashOut / bash.length : 0,
+    total, totalOut,
+    tldrCount: tldr.length,
+    tldrPct: total > 0 ? (tldr.length / total) * 100 : 0,
+    rawOut,
+    tldrOut,
+    avgOutput: total > 0 ? totalOut / total : 0,
   };
 }
 
 function adoptionStatsBar(s) {
   const pctClass = s.tldrPct >= 50 ? "ratio-green" : s.tldrPct >= 20 ? "ratio-yellow" : "ratio-red";
   return `<div class="stats-row stats-row-5">
-    <div class="stat-card accent"><div class="stat-val">${fmtTokB(s.totalOut)}</div><div class="stat-lbl">tokens burned</div></div>
-    <div class="stat-card"><div class="stat-val">${s.total.toLocaleString()}</div><div class="stat-lbl">tool calls</div></div>
-    <div class="stat-card"><div class="stat-val">${s.bashCount.toLocaleString()}</div><div class="stat-lbl">bash calls</div></div>
-    <div class="stat-card"><div class="stat-val"><span class="pill ${pctClass}">${s.tldrPct.toFixed(1)}%</span></div><div class="stat-lbl">tldr adoption</div></div>
-    <div class="stat-card"><div class="stat-val">${fmt(Math.round(s.avgBash))}</div><div class="stat-lbl">avg bash output</div></div>
+    <div class="stat-card accent"><div class="stat-val"><span class="pill ${pctClass}">${s.tldrPct.toFixed(1)}%</span></div><div class="stat-lbl">tldr adoption</div></div>
+    <div class="stat-card"><div class="stat-val">${s.tldrCount} / ${s.total}</div><div class="stat-lbl">tldr / total bash</div></div>
+    <div class="stat-card"><div class="stat-val">${fmt(s.rawOut)}</div><div class="stat-lbl">raw output (no tldr)</div></div>
+    <div class="stat-card"><div class="stat-val">${fmt(s.tldrOut)}</div><div class="stat-lbl">output via tldr</div></div>
+    <div class="stat-card"><div class="stat-val">${fmt(Math.round(s.avgOutput))}</div><div class="stat-lbl">avg bash output</div></div>
   </div>`;
 }
 
@@ -627,47 +620,42 @@ function adoptFilterBar(currentFilter) {
   ).join("")}</div>`;
 }
 
-function toolBreakdownPanel(calls) {
-  const cats = {};
-  for (const c of calls) {
-    const cat = c.tool_name === "Bash" && c.uses_tldr ? "Bash+tldr" : c.tool_name;
-    if (!cats[cat]) cats[cat] = { count: 0, bytes: 0 };
-    cats[cat].count++;
-    cats[cat].bytes += c.output_bytes;
-  }
-  const sorted = Object.entries(cats).sort((a, b) => b[1].bytes - a[1].bytes);
-  const maxBytes = sorted.length > 0 ? sorted[0][1].bytes : 1;
-  const totalBytes = calls.reduce((s, c) => s + c.output_bytes, 0);
+function tldrBreakdownPanel(calls) {
+  const tldr = calls.filter(c => c.uses_tldr);
+  const noTldr = calls.filter(c => !c.uses_tldr);
+  const tldrBytes = tldr.reduce((s, c) => s + c.output_bytes, 0);
+  const rawBytes = noTldr.reduce((s, c) => s + c.output_bytes, 0);
+  const totalBytes = tldrBytes + rawBytes;
+  const maxBytes = Math.max(tldrBytes, rawBytes, 1);
 
-  let rows = "";
-  for (const [name, data] of sorted) {
-    const barW = (data.bytes / maxBytes) * 100;
-    rows += `<div class="breakdown-row">
-      <span class="breakdown-name">${esc(name)}</span>
-      <span class="breakdown-count">${data.count.toLocaleString()}</span>
-      <span class="breakdown-bytes">${fmt(data.bytes)}</span>
-      <span class="breakdown-pct">${pctStr(data.bytes, totalBytes)}</span>
-      <div class="breakdown-bar-wrap"><div class="breakdown-bar" style="width:${barW.toFixed(1)}%"></div></div>
+  function row(label, count, bytes, cls) {
+    const barW = (bytes / maxBytes) * 100;
+    return `<div class="breakdown-row">
+      <span class="breakdown-name ${cls}">${label}</span>
+      <span class="breakdown-count">${count.toLocaleString()}</span>
+      <span class="breakdown-bytes">${fmt(bytes)}</span>
+      <span class="breakdown-pct">${pctStr(bytes, totalBytes)}</span>
+      <div class="breakdown-bar-wrap"><div class="breakdown-bar ${cls}" style="width:${barW.toFixed(1)}%"></div></div>
     </div>`;
   }
 
   return `<div class="panel">
-    <div class="panel-header"><h2>Token Burn by Tool Type</h2></div>
+    <div class="panel-header"><h2>Bash Output Breakdown</h2></div>
     <div class="breakdown-header">
-      <span class="breakdown-name bh">Tool</span>
+      <span class="breakdown-name bh">Category</span>
       <span class="breakdown-count bh">Calls</span>
       <span class="breakdown-bytes bh">Output</span>
       <span class="breakdown-pct bh">Share</span>
       <div class="breakdown-bar-wrap"></div>
     </div>
-    ${rows}
+    ${row("Without tldr", noTldr.length, rawBytes, "bar-red")}
+    ${row("With tldr", tldr.length, tldrBytes, "bar-green")}
   </div>`;
 }
 
 function topCommandsPanel(calls) {
-  const bash = calls.filter(c => c.tool_name === "Bash");
   const groups = {};
-  for (const c of bash) {
+  for (const c of calls) {
     const key = c.command.length > 80 ? c.command.slice(0, 80) + "..." : c.command;
     if (!groups[key]) groups[key] = { count: 0, total: 0, tldr: c.uses_tldr };
     groups[key].count++;
@@ -782,7 +770,7 @@ async function renderAdoptionView(route) {
   app.innerHTML = header() + adoptionSubNav(sub, route) + sinceBar(route.since, route) + adoptionStatsBar(stats);
 
   if (sub === "overview") {
-    app.innerHTML += `<div class="two-col">${toolBreakdownPanel(filtered)}${topCommandsPanel(filtered)}</div>`;
+    app.innerHTML += `<div class="two-col">${tldrBreakdownPanel(filtered)}${topCommandsPanel(filtered)}</div>`;
   } else if (sub === "calls") {
     let items = filtered;
     const f = route.f || "all";
@@ -797,35 +785,33 @@ async function renderAdoptionView(route) {
 
     let rows = "";
     for (const c of slice) {
-      const tags = [];
-      if (c.uses_tldr) tags.push('<span class="tag tag-tldr">tldr</span>');
-      if (c.tool_name === "Bash" && c.output_bytes > 5000 && !c.uses_tldr) tags.push('<span class="tag tag-hot">!</span>');
+      const tag = c.uses_tldr
+        ? '<span class="tag tag-tldr">tldr</span>'
+        : (c.output_bytes > 5000 ? '<span class="tag tag-hot">!</span>' : "");
       rows += `<tr>
         <td class="c-time">${esc(fmtTime(c.timestamp))}</td>
-        <td class="c-tool"><span class="tool-badge tool-${toolCat(c.tool_name)}">${esc(c.tool_name)}</span></td>
         <td class="c-cmd" title="${esc(c.command)}">${esc(c.command)}</td>
         <td class="c-bytes">${fmtC(c.output_bytes)}</td>
-        <td>${tags.join(" ")}</td>
+        <td>${tag}</td>
         <td class="c-proj" title="${esc(c.project)}">${esc(shortProj(c.project))}</td>
       </tr>`;
     }
 
     app.innerHTML += `<section class="panel">
       <div class="panel-header">
-        <h2>${items.length.toLocaleString()} calls</h2>
+        <h2>${items.length.toLocaleString()} bash calls</h2>
         <div class="search-wrap"><input type="text" class="search-input" id="adopt-search" placeholder="Search..." value="${esc(route.q)}" autocomplete="off"></div>
       </div>
       ${adoptFilterBar(f)}
       <div class="table-wrap"><table>
         <thead><tr>
           <th style="width:115px">Time</th>
-          <th style="width:70px">Tool</th>
           <th>Command</th>
           <th style="width:70px">Output</th>
           <th style="width:55px"></th>
           <th style="width:140px">Project</th>
         </tr></thead>
-        <tbody>${rows || '<tr><td colspan="6" class="empty">No calls found</td></tr>'}</tbody>
+        <tbody>${rows || '<tr><td colspan="5" class="empty">No calls found</td></tr>'}</tbody>
       </table></div>
       ${adoptPaginate(page, pages)}
     </section>`;
@@ -833,19 +819,15 @@ async function renderAdoptionView(route) {
     // Recompute from filtered calls
     const projMap = {};
     for (const c of filtered) {
-      if (!projMap[c.project]) projMap[c.project] = { sessions: new Set(), calls: 0, bash: 0, tldr: 0, totalOut: 0, bashOut: 0 };
+      if (!projMap[c.project]) projMap[c.project] = { sessions: new Set(), bash: 0, tldr: 0, totalOut: 0 };
       const p = projMap[c.project];
       p.sessions.add(c.session_id);
-      p.calls++;
+      p.bash++;
       p.totalOut += c.output_bytes;
-      if (c.tool_name === "Bash") {
-        p.bash++;
-        p.bashOut += c.output_bytes;
-        if (c.uses_tldr) p.tldr++;
-      }
+      if (c.uses_tldr) p.tldr++;
     }
     const projList = Object.entries(projMap)
-      .map(([name, d]) => ({ project: name, sessions: d.sessions.size, calls: d.calls, bash: d.bash, tldr: d.tldr, tldrPct: d.bash > 0 ? (d.tldr / d.bash) * 100 : 0, totalOut: d.totalOut, bashOut: d.bashOut }))
+      .map(([name, d]) => ({ project: name, sessions: d.sessions.size, bash: d.bash, tldr: d.tldr, tldrPct: d.bash > 0 ? (d.tldr / d.bash) * 100 : 0, totalOut: d.totalOut }))
       .sort((a, b) => b.totalOut - a.totalOut);
 
     const maxOut = projList.length > 0 ? projList[0].totalOut : 1;
@@ -877,28 +859,26 @@ async function renderAdoptionView(route) {
     let rows = "";
     for (let i = 0; i < items.length; i++) {
       const c = items[i];
-      const tags = [];
-      if (c.uses_tldr) tags.push('<span class="tag tag-tldr">tldr</span>');
-      else if (c.tool_name === "Bash") tags.push('<span class="tag tag-hot">no tldr</span>');
+      const tag = c.uses_tldr
+        ? '<span class="tag tag-tldr">tldr</span>'
+        : '<span class="tag tag-hot">no tldr</span>';
       rows += `<tr>
         <td class="c-rank">${i + 1}</td>
         <td class="c-bytes burn-val">${fmt(c.output_bytes)}</td>
-        <td class="c-tool"><span class="tool-badge tool-${toolCat(c.tool_name)}">${esc(c.tool_name)}</span></td>
         <td class="c-cmd" title="${esc(c.command)}">${esc(c.command)}</td>
         <td class="c-time">${esc(fmtTime(c.timestamp))}</td>
         <td class="c-proj" title="${esc(c.project)}">${esc(shortProj(c.project))}</td>
-        <td>${tags.join(" ")}</td>
+        <td>${tag}</td>
       </tr>`;
     }
 
     app.innerHTML += `<section class="panel">
-      <div class="panel-header"><h2>Top ${items.length} by Output Size</h2></div>
+      <div class="panel-header"><h2>Top ${items.length} Bash Calls by Output</h2></div>
       ${adoptFilterBar(f)}
       <div class="table-wrap"><table>
         <thead><tr>
           <th style="width:35px">#</th>
           <th style="width:85px">Output</th>
-          <th style="width:70px">Tool</th>
           <th>Command</th>
           <th style="width:115px">Time</th>
           <th style="width:130px">Project</th>

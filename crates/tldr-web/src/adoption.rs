@@ -4,12 +4,11 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-/// A single tool call extracted from a session.
+/// A single Bash tool call extracted from a session.
 #[derive(Debug, Clone, Serialize)]
-pub struct ToolCall {
+pub struct BashCall {
     pub session_id: String,
     pub project: String,
-    pub tool_name: String,
     pub command: String,
     pub timestamp: String,
     pub output_bytes: usize,
@@ -21,17 +20,15 @@ pub struct ToolCall {
 pub struct ProjectAdoption {
     pub project: String,
     pub sessions: usize,
-    pub tool_calls: usize,
     pub bash_calls: usize,
     pub tldr_calls: usize,
     pub tldr_pct: f64,
     pub total_output_bytes: u64,
-    pub bash_output_bytes: u64,
 }
 
-/// A command pattern not using tldr, ranked by output.
+/// A bash command pattern ranked by output.
 #[derive(Debug, Clone, Serialize)]
-pub struct OpportunityCommand {
+pub struct CommandPattern {
     pub command: String,
     pub count: usize,
     pub total_output_bytes: u64,
@@ -43,9 +40,9 @@ pub struct OpportunityCommand {
 #[derive(Debug, Clone, Serialize)]
 pub struct AgentAdoption {
     pub source: String,
-    pub calls: Vec<ToolCall>,
+    pub calls: Vec<BashCall>,
     pub projects: Vec<ProjectAdoption>,
-    pub top_commands: Vec<OpportunityCommand>,
+    pub top_commands: Vec<CommandPattern>,
 }
 
 /// Scan all agent sources.
@@ -64,10 +61,10 @@ pub fn scan_all_agents(home: &Path) -> Vec<AgentAdoption> {
 
 fn scan_claude_code(claude_dir: &Path) -> AgentAdoption {
     let files = find_session_files(claude_dir);
-    let mut all_calls: Vec<ToolCall> = Vec::new();
+    let mut all_calls: Vec<BashCall> = Vec::new();
 
     for file in &files {
-        let calls = parse_session(file);
+        let calls = parse_session_bash(file);
         all_calls.extend(calls);
     }
 
@@ -75,7 +72,7 @@ fn scan_claude_code(claude_dir: &Path) -> AgentAdoption {
     all_calls.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
 
     // Build project stats
-    let mut by_project: HashMap<String, Vec<&ToolCall>> = HashMap::new();
+    let mut by_project: HashMap<String, Vec<&BashCall>> = HashMap::new();
     let mut sessions_by_project: HashMap<String, std::collections::HashSet<&str>> = HashMap::new();
     for call in &all_calls {
         by_project.entry(call.project.clone()).or_default().push(call);
@@ -88,10 +85,8 @@ fn scan_claude_code(claude_dir: &Path) -> AgentAdoption {
     let mut projects: Vec<ProjectAdoption> = by_project
         .iter()
         .map(|(project, calls)| {
-            let bash: Vec<&&ToolCall> = calls.iter().filter(|c| c.tool_name == "Bash").collect();
-            let tldr_calls = bash.iter().filter(|c| c.uses_tldr).count();
+            let tldr_calls = calls.iter().filter(|c| c.uses_tldr).count();
             let total_output: u64 = calls.iter().map(|c| c.output_bytes as u64).sum();
-            let bash_output: u64 = bash.iter().map(|c| c.output_bytes as u64).sum();
             let sessions = sessions_by_project
                 .get(project)
                 .map(|s| s.len())
@@ -99,33 +94,30 @@ fn scan_claude_code(claude_dir: &Path) -> AgentAdoption {
             ProjectAdoption {
                 project: project.clone(),
                 sessions,
-                tool_calls: calls.len(),
-                bash_calls: bash.len(),
+                bash_calls: calls.len(),
                 tldr_calls,
-                tldr_pct: if bash.is_empty() {
+                tldr_pct: if calls.is_empty() {
                     0.0
                 } else {
-                    tldr_calls as f64 / bash.len() as f64 * 100.0
+                    tldr_calls as f64 / calls.len() as f64 * 100.0
                 },
                 total_output_bytes: total_output,
-                bash_output_bytes: bash_output,
             }
         })
         .collect();
     projects.sort_by(|a, b| b.total_output_bytes.cmp(&a.total_output_bytes));
 
     // Top commands by total output
-    let bash_calls: Vec<&ToolCall> = all_calls.iter().filter(|c| c.tool_name == "Bash").collect();
     let mut cmd_map: HashMap<String, (usize, u64, bool)> = HashMap::new();
-    for c in &bash_calls {
+    for c in &all_calls {
         let key = normalize_command(&c.command);
         let entry = cmd_map.entry(key).or_insert((0, 0, c.uses_tldr));
         entry.0 += 1;
         entry.1 += c.output_bytes as u64;
     }
-    let mut top_commands: Vec<OpportunityCommand> = cmd_map
+    let mut top_commands: Vec<CommandPattern> = cmd_map
         .into_iter()
-        .map(|(cmd, (count, total, tldr))| OpportunityCommand {
+        .map(|(cmd, (count, total, tldr))| CommandPattern {
             command: cmd,
             count,
             total_output_bytes: total,
@@ -137,7 +129,7 @@ fn scan_claude_code(claude_dir: &Path) -> AgentAdoption {
     top_commands.truncate(50);
 
     // Truncate command strings in calls for the response
-    let calls: Vec<ToolCall> = all_calls
+    let calls: Vec<BashCall> = all_calls
         .into_iter()
         .map(|mut c| {
             c.command = truncate_str(&c.command, 200);
@@ -234,8 +226,8 @@ fn extract_session_id(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Parse a session JSONL and extract all tool calls.
-fn parse_session(path: &Path) -> Vec<ToolCall> {
+/// Parse a session JSONL and extract only Bash tool calls.
+fn parse_session_bash(path: &Path) -> Vec<BashCall> {
     let project = extract_project(path);
     let session_id = extract_session_id(path);
 
@@ -263,35 +255,22 @@ fn parse_session(path: &Path) -> Vec<ToolCall> {
         if msg_type == "assistant" {
             if let Some(content) = val["message"]["content"].as_array() {
                 for item in content {
-                    if item["type"].as_str() == Some("tool_use") {
-                        let tool_name = item["name"].as_str().unwrap_or("").to_string();
+                    if item["type"].as_str() == Some("tool_use")
+                        && item["name"].as_str() == Some("Bash")
+                    {
                         let tool_use_id = item["id"].as_str().unwrap_or("").to_string();
-                        let input = &item["input"];
+                        let command = item["input"]["command"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_string();
 
-                        let command = match tool_name.as_str() {
-                            "Bash" => input["command"].as_str().unwrap_or("").to_string(),
-                            "Read" => input["file_path"].as_str().unwrap_or("").to_string(),
-                            "Edit" | "Write" => {
-                                input["file_path"].as_str().unwrap_or("").to_string()
-                            }
-                            "Grep" | "Glob" => {
-                                input["pattern"].as_str().unwrap_or("").to_string()
-                            }
-                            _ => serde_json::to_string(input)
-                                .unwrap_or_default()
-                                .chars()
-                                .take(200)
-                                .collect(),
-                        };
-
-                        let uses_tldr = tool_name == "Bash"
-                            && (command.contains("| tldr ") || command.contains("|tldr "));
+                        let uses_tldr =
+                            command.contains("| tldr ") || command.contains("|tldr ");
 
                         if !tool_use_id.is_empty() {
                             pending.insert(
                                 tool_use_id,
                                 PendingCall {
-                                    tool_name,
                                     command,
                                     timestamp: timestamp.clone(),
                                     uses_tldr,
@@ -308,10 +287,9 @@ fn parse_session(path: &Path) -> Vec<ToolCall> {
                         let tool_use_id = item["tool_use_id"].as_str().unwrap_or("");
                         if let Some(pc) = pending.remove(tool_use_id) {
                             let output_bytes = measure_tool_result(item);
-                            calls.push(ToolCall {
+                            calls.push(BashCall {
                                 session_id: session_id.clone(),
                                 project: project.clone(),
-                                tool_name: pc.tool_name,
                                 command: pc.command,
                                 timestamp: pc.timestamp,
                                 output_bytes,
@@ -328,7 +306,6 @@ fn parse_session(path: &Path) -> Vec<ToolCall> {
 }
 
 struct PendingCall {
-    tool_name: String,
     command: String,
     timestamp: String,
     uses_tldr: bool,
@@ -343,11 +320,6 @@ fn measure_tool_result(item: &serde_json::Value) -> usize {
         for block in content {
             if let Some(text) = block["text"].as_str() {
                 total += measure_text_or_persisted(text);
-            }
-            if block["type"].as_str() == Some("image") {
-                if let Some(data) = block["source"]["data"].as_str() {
-                    total += data.len() * 3 / 4;
-                }
             }
         }
         return total;
