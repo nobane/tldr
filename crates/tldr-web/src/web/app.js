@@ -3,6 +3,8 @@
 // ============================================================================
 let allRuns = [];
 let loaded = false;
+let adoptionData = null;
+let adoptionLoaded = false;
 const PAGE_SIZE = 50;
 
 // ============================================================================
@@ -50,6 +52,21 @@ function shortDir(p) {
   const s = p.replace(/^\/home\/[^/]+\//, "~/");
   return s;
 }
+function fmtTokB(b) {
+  const t = Math.round(b / 4);
+  if (t < 1000) return t.toLocaleString();
+  if (t < 1e6) return (t / 1000).toFixed(1) + "k";
+  return (t / 1e6).toFixed(1) + "M";
+}
+function shortProj(p) { return p.replace(/^~\/dev\//, ""); }
+function toolCat(name) {
+  if (name === "Bash") return "bash";
+  if (name === "Read") return "read";
+  if (name === "Edit" || name === "Write") return "edit";
+  if (name.startsWith("mcp_") || name.startsWith("mcp__")) return "mcp";
+  return "other";
+}
+function pctStr(n, total) { return total === 0 ? "0%" : ((n / total) * 100).toFixed(1) + "%"; }
 
 // ============================================================================
 // Router
@@ -80,6 +97,12 @@ function parseRoute() {
   if (pathPart.startsWith("dir/")) {
     return { view: "dir", dir: decodeURIComponent(pathPart.slice(4)), q, p };
   }
+  if (pathPart === "adoption" || pathPart.startsWith("adoption")) {
+    const sub = pathPart.slice("adoption".length).replace(/^\//, "") || "overview";
+    const f = params.get("f") || "all";
+    const since = params.get("since") || "";
+    return { view: "adoption", sub, q, p, f, since };
+  }
   return { view: "runs", q, p };
 }
 
@@ -89,10 +112,15 @@ function buildHash(view, extra) {
   else if (view === "dirs") path = "dirs";
   else if (view === "dir") path = "dir/" + encodeURIComponent(extra.dir);
   else if (view === "run") path = "run/" + encodeURIComponent(extra.id);
+  else if (view === "adoption") {
+    path = "adoption" + (extra && extra.sub && extra.sub !== "overview" ? "/" + extra.sub : "");
+  }
 
   const params = new URLSearchParams();
   if (extra && extra.q) params.set("q", extra.q);
   if (extra && extra.p && extra.p > 1) params.set("p", String(extra.p));
+  if (extra && extra.f && extra.f !== "all") params.set("f", extra.f);
+  if (extra && extra.since) params.set("since", extra.since);
   const qs = params.toString();
   return "#/" + path + (qs ? "?" + qs : "");
 }
@@ -105,6 +133,13 @@ async function ensureData() {
   const res = await fetch("/api/runs");
   allRuns = await res.json();
   loaded = true;
+}
+
+async function ensureAdoption() {
+  if (adoptionLoaded) return;
+  const res = await fetch("/api/adoption");
+  adoptionData = await res.json();
+  adoptionLoaded = true;
 }
 
 function filterRuns(runs, q) {
@@ -153,6 +188,7 @@ function header() {
     <nav class="nav">
       <a href="#/" class="nav-link" data-nav="runs">Runs</a>
       <a href="#/dirs" class="nav-link" data-nav="dirs">Directories</a>
+      <a href="#/adoption" class="nav-link" data-nav="adoption">Adoption</a>
     </nav>
   </header>`;
 }
@@ -501,8 +537,379 @@ async function renderUnderlyingView(route) {
   switch (route.view) {
     case "dirs": await renderDirsView(route); break;
     case "dir": await renderDirView(route); break;
+    case "adoption": await renderAdoptionView(route); break;
     default: await renderRunsView(route); break;
   }
+}
+
+// ============================================================================
+// Adoption View
+// ============================================================================
+const ADOPT_FILTERS = [
+  { key: "all", label: "All" },
+  { key: "bash", label: "Bash" },
+  { key: "bash-no-tldr", label: "Bash (no tldr)" },
+  { key: "bash-tldr", label: "Bash (tldr)" },
+  { key: "read", label: "Read" },
+  { key: "edit", label: "Edit/Write" },
+  { key: "mcp", label: "MCP" },
+  { key: "other", label: "Other" },
+];
+
+function matchesAdoptFilter(c, f) {
+  if (f === "all") return true;
+  if (f === "bash") return c.tool_name === "Bash";
+  if (f === "bash-no-tldr") return c.tool_name === "Bash" && !c.uses_tldr;
+  if (f === "bash-tldr") return c.tool_name === "Bash" && c.uses_tldr;
+  if (f === "read") return c.tool_name === "Read";
+  if (f === "edit") return c.tool_name === "Edit" || c.tool_name === "Write";
+  if (f === "mcp") return toolCat(c.tool_name) === "mcp";
+  if (f === "other") return toolCat(c.tool_name) === "other";
+  return true;
+}
+
+function filterBySince(items, since) {
+  if (!since) return items;
+  const cutoff = new Date(since + "T00:00:00").getTime();
+  return items.filter(c => new Date(c.timestamp).getTime() >= cutoff);
+}
+
+function adoptStats(calls) {
+  const total = calls.length;
+  const totalOut = calls.reduce((s, c) => s + c.output_bytes, 0);
+  const bash = calls.filter(c => c.tool_name === "Bash");
+  const bashOut = bash.reduce((s, c) => s + c.output_bytes, 0);
+  const tldr = bash.filter(c => c.uses_tldr).length;
+  return {
+    total, totalOut, bashCount: bash.length, bashOut,
+    tldrCount: tldr,
+    tldrPct: bash.length > 0 ? (tldr / bash.length) * 100 : 0,
+    avgBash: bash.length > 0 ? bashOut / bash.length : 0,
+  };
+}
+
+function adoptionStatsBar(s) {
+  const pctClass = s.tldrPct >= 50 ? "ratio-green" : s.tldrPct >= 20 ? "ratio-yellow" : "ratio-red";
+  return `<div class="stats-row stats-row-5">
+    <div class="stat-card accent"><div class="stat-val">${fmtTokB(s.totalOut)}</div><div class="stat-lbl">tokens burned</div></div>
+    <div class="stat-card"><div class="stat-val">${s.total.toLocaleString()}</div><div class="stat-lbl">tool calls</div></div>
+    <div class="stat-card"><div class="stat-val">${s.bashCount.toLocaleString()}</div><div class="stat-lbl">bash calls</div></div>
+    <div class="stat-card"><div class="stat-val"><span class="pill ${pctClass}">${s.tldrPct.toFixed(1)}%</span></div><div class="stat-lbl">tldr adoption</div></div>
+    <div class="stat-card"><div class="stat-val">${fmt(Math.round(s.avgBash))}</div><div class="stat-lbl">avg bash output</div></div>
+  </div>`;
+}
+
+function adoptionSubNav(active, route) {
+  const link = (sub, label) => {
+    const h = buildHash("adoption", { sub, since: route.since });
+    return `<span class="sub-link${active === sub ? " active" : ""}" data-sub="${sub}" data-since="${esc(route.since || "")}">${label}</span>`;
+  };
+  return `<div class="sub-nav">
+    ${link("overview", "Overview")}
+    ${link("calls", "All Calls")}
+    ${link("projects", "Projects")}
+    ${link("top", "Top Burners")}
+  </div>`;
+}
+
+function sinceBar(since, route) {
+  return `<div class="since-bar">
+    <span class="since-label">Since:</span>
+    <button class="since-btn${!since ? " active" : ""}" data-since="">All time</button>
+    <input type="date" class="since-input" id="since-input" value="${esc(since || "")}">
+    ${since ? `<span class="since-active">from ${since}</span>` : ""}
+  </div>`;
+}
+
+function adoptFilterBar(currentFilter) {
+  return `<div class="filter-bar">${ADOPT_FILTERS.map(
+    f => `<button class="filter-btn${f.key === currentFilter ? " active" : ""}" data-filter="${f.key}">${f.label}</button>`
+  ).join("")}</div>`;
+}
+
+function toolBreakdownPanel(calls) {
+  const cats = {};
+  for (const c of calls) {
+    const cat = c.tool_name === "Bash" && c.uses_tldr ? "Bash+tldr" : c.tool_name;
+    if (!cats[cat]) cats[cat] = { count: 0, bytes: 0 };
+    cats[cat].count++;
+    cats[cat].bytes += c.output_bytes;
+  }
+  const sorted = Object.entries(cats).sort((a, b) => b[1].bytes - a[1].bytes);
+  const maxBytes = sorted.length > 0 ? sorted[0][1].bytes : 1;
+  const totalBytes = calls.reduce((s, c) => s + c.output_bytes, 0);
+
+  let rows = "";
+  for (const [name, data] of sorted) {
+    const barW = (data.bytes / maxBytes) * 100;
+    rows += `<div class="breakdown-row">
+      <span class="breakdown-name">${esc(name)}</span>
+      <span class="breakdown-count">${data.count.toLocaleString()}</span>
+      <span class="breakdown-bytes">${fmt(data.bytes)}</span>
+      <span class="breakdown-pct">${pctStr(data.bytes, totalBytes)}</span>
+      <div class="breakdown-bar-wrap"><div class="breakdown-bar" style="width:${barW.toFixed(1)}%"></div></div>
+    </div>`;
+  }
+
+  return `<div class="panel">
+    <div class="panel-header"><h2>Token Burn by Tool Type</h2></div>
+    <div class="breakdown-header">
+      <span class="breakdown-name bh">Tool</span>
+      <span class="breakdown-count bh">Calls</span>
+      <span class="breakdown-bytes bh">Output</span>
+      <span class="breakdown-pct bh">Share</span>
+      <div class="breakdown-bar-wrap"></div>
+    </div>
+    ${rows}
+  </div>`;
+}
+
+function topCommandsPanel(calls) {
+  const bash = calls.filter(c => c.tool_name === "Bash");
+  const groups = {};
+  for (const c of bash) {
+    const key = c.command.length > 80 ? c.command.slice(0, 80) + "..." : c.command;
+    if (!groups[key]) groups[key] = { count: 0, total: 0, tldr: c.uses_tldr };
+    groups[key].count++;
+    groups[key].total += c.output_bytes;
+  }
+  const top = Object.entries(groups)
+    .map(([cmd, d]) => ({ cmd, count: d.count, total: d.total, avg: d.total / d.count, tldr: d.tldr }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 20);
+
+  let rows = "";
+  for (const c of top) {
+    const tag = c.tldr ? '<span class="tag tag-tldr">tldr</span>' : "";
+    rows += `<tr>
+      <td class="c-cmd" title="${esc(c.cmd)}">${esc(c.cmd)}</td>
+      <td class="c-num">${fmtC(c.total)}</td>
+      <td class="c-num">${c.count}</td>
+      <td class="c-num">${fmtC(Math.round(c.avg))}</td>
+      <td>${tag}</td>
+    </tr>`;
+  }
+
+  return `<div class="panel">
+    <div class="panel-header"><h2>Top Bash Patterns by Output</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Command</th><th style="width:70px">Total</th><th style="width:50px">Runs</th><th style="width:60px">Avg</th><th style="width:45px"></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </div>`;
+}
+
+function wireAdoptionEvents(route) {
+  // Sub-nav
+  document.querySelectorAll(".sub-link").forEach(el => {
+    el.addEventListener("click", () => {
+      navigate(buildHash("adoption", { sub: el.dataset.sub, since: route.since }));
+    });
+  });
+  // Since bar
+  document.querySelectorAll(".since-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      navigate(buildHash("adoption", { sub: route.sub, since: "", f: route.f, q: route.q }));
+    });
+  });
+  const sinceInput = document.getElementById("since-input");
+  if (sinceInput) {
+    sinceInput.addEventListener("change", () => {
+      navigate(buildHash("adoption", { sub: route.sub, since: sinceInput.value, f: route.f, q: route.q, p: 1 }));
+    });
+  }
+  // Filter buttons
+  document.querySelectorAll(".filter-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      navigate(buildHash("adoption", { sub: route.sub, since: route.since, f: btn.dataset.filter, q: route.q, p: 1 }));
+    });
+  });
+  // Pagination
+  document.querySelectorAll(".adopt-pg-btn[data-pg]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = parseInt(btn.dataset.pg, 10);
+      navigate(buildHash("adoption", { sub: route.sub, since: route.since, f: route.f, q: route.q, p }));
+    });
+  });
+  // Search
+  const searchInput = document.getElementById("adopt-search");
+  if (searchInput) {
+    let debounce;
+    searchInput.addEventListener("input", () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        navigate(buildHash("adoption", { sub: route.sub, since: route.since, f: route.f, q: searchInput.value, p: 1 }));
+      }, 200);
+    });
+  }
+}
+
+function adoptPaginate(page, total) {
+  if (total <= 1) return "";
+  let html = '<div class="pagination">';
+  html += `<button class="adopt-pg-btn pg-btn" data-pg="${page - 1}" ${page <= 1 ? "disabled" : ""}>\u2190</button>`;
+  const nums = [];
+  for (let i = 1; i <= total; i++) {
+    if (i === 1 || i === total || Math.abs(i - page) <= 2) nums.push(i);
+    else if (nums[nums.length - 1] !== "...") nums.push("...");
+  }
+  for (const n of nums) {
+    if (n === "...") html += '<span class="pg-dots">...</span>';
+    else html += `<button class="adopt-pg-btn pg-btn${n === page ? " pg-active" : ""}" data-pg="${n}">${n}</button>`;
+  }
+  html += `<button class="adopt-pg-btn pg-btn" data-pg="${page + 1}" ${page >= total ? "disabled" : ""}>\u2192</button>`;
+  html += "</div>";
+  return html;
+}
+
+async function renderAdoptionView(route) {
+  await ensureAdoption();
+  const app = document.getElementById("app");
+  setActiveNav("adoption");
+
+  if (!adoptionData || !adoptionData.length) {
+    app.innerHTML = header() + '<section class="panel"><div class="empty">No agent data found</div></section>';
+    return;
+  }
+
+  // For now, use first agent source (claude-code). Multi-agent: tabs later.
+  const agent = adoptionData[0];
+  const allCalls = agent.calls;
+  const filtered = filterBySince(allCalls, route.since);
+  const stats = adoptStats(filtered);
+  const sub = route.sub || "overview";
+
+  app.innerHTML = header() + adoptionSubNav(sub, route) + sinceBar(route.since, route) + adoptionStatsBar(stats);
+
+  if (sub === "overview") {
+    app.innerHTML += `<div class="two-col">${toolBreakdownPanel(filtered)}${topCommandsPanel(filtered)}</div>`;
+  } else if (sub === "calls") {
+    let items = filtered;
+    const f = route.f || "all";
+    if (f !== "all") items = items.filter(c => matchesAdoptFilter(c, f));
+    if (route.q) {
+      const q = route.q.toLowerCase();
+      items = items.filter(c => c.command.toLowerCase().includes(q) || c.tool_name.toLowerCase().includes(q) || c.project.toLowerCase().includes(q));
+    }
+    const page = Math.max(1, route.p || 1);
+    const pages = Math.ceil(items.length / PAGE_SIZE);
+    const slice = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+    let rows = "";
+    for (const c of slice) {
+      const tags = [];
+      if (c.uses_tldr) tags.push('<span class="tag tag-tldr">tldr</span>');
+      if (c.tool_name === "Bash" && c.output_bytes > 5000 && !c.uses_tldr) tags.push('<span class="tag tag-hot">!</span>');
+      rows += `<tr>
+        <td class="c-time">${esc(fmtTime(c.timestamp))}</td>
+        <td class="c-tool"><span class="tool-badge tool-${toolCat(c.tool_name)}">${esc(c.tool_name)}</span></td>
+        <td class="c-cmd" title="${esc(c.command)}">${esc(c.command)}</td>
+        <td class="c-bytes">${fmtC(c.output_bytes)}</td>
+        <td>${tags.join(" ")}</td>
+        <td class="c-proj" title="${esc(c.project)}">${esc(shortProj(c.project))}</td>
+      </tr>`;
+    }
+
+    app.innerHTML += `<section class="panel">
+      <div class="panel-header">
+        <h2>${items.length.toLocaleString()} calls</h2>
+        <div class="search-wrap"><input type="text" class="search-input" id="adopt-search" placeholder="Search..." value="${esc(route.q)}" autocomplete="off"></div>
+      </div>
+      ${adoptFilterBar(f)}
+      <div class="table-wrap"><table>
+        <thead><tr>
+          <th style="width:115px">Time</th>
+          <th style="width:70px">Tool</th>
+          <th>Command</th>
+          <th style="width:70px">Output</th>
+          <th style="width:55px"></th>
+          <th style="width:140px">Project</th>
+        </tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="empty">No calls found</td></tr>'}</tbody>
+      </table></div>
+      ${adoptPaginate(page, pages)}
+    </section>`;
+  } else if (sub === "projects") {
+    // Recompute from filtered calls
+    const projMap = {};
+    for (const c of filtered) {
+      if (!projMap[c.project]) projMap[c.project] = { sessions: new Set(), calls: 0, bash: 0, tldr: 0, totalOut: 0, bashOut: 0 };
+      const p = projMap[c.project];
+      p.sessions.add(c.session_id);
+      p.calls++;
+      p.totalOut += c.output_bytes;
+      if (c.tool_name === "Bash") {
+        p.bash++;
+        p.bashOut += c.output_bytes;
+        if (c.uses_tldr) p.tldr++;
+      }
+    }
+    const projList = Object.entries(projMap)
+      .map(([name, d]) => ({ project: name, sessions: d.sessions.size, calls: d.calls, bash: d.bash, tldr: d.tldr, tldrPct: d.bash > 0 ? (d.tldr / d.bash) * 100 : 0, totalOut: d.totalOut, bashOut: d.bashOut }))
+      .sort((a, b) => b.totalOut - a.totalOut);
+
+    const maxOut = projList.length > 0 ? projList[0].totalOut : 1;
+
+    let rows = "";
+    for (const p of projList) {
+      const barW = (p.totalOut / maxOut) * 100;
+      const pctClass = p.tldrPct >= 50 ? "ratio-green" : p.tldrPct >= 20 ? "ratio-yellow" : "ratio-red";
+      rows += `<div class="proj-row">
+        <span class="proj-name" title="${esc(p.project)}">${esc(p.project)}</span>
+        <span class="proj-stat">${p.sessions} sess</span>
+        <span class="proj-stat">${p.bash} bash</span>
+        <span class="proj-stat">${fmtC(p.totalOut)}</span>
+        <span class="proj-stat"><span class="pill ${pctClass}">${p.tldrPct.toFixed(0)}%</span> tldr</span>
+        <div class="proj-bar-wrap"><div class="proj-bar" style="width:${barW.toFixed(1)}%"></div></div>
+      </div>`;
+    }
+
+    app.innerHTML += `<section class="panel">
+      <div class="panel-header"><h2>${projList.length} Projects</h2></div>
+      ${rows}
+    </section>`;
+  } else if (sub === "top") {
+    let items = filtered;
+    const f = route.f || "all";
+    if (f !== "all") items = items.filter(c => matchesAdoptFilter(c, f));
+    items = [...items].sort((a, b) => b.output_bytes - a.output_bytes).slice(0, 100);
+
+    let rows = "";
+    for (let i = 0; i < items.length; i++) {
+      const c = items[i];
+      const tags = [];
+      if (c.uses_tldr) tags.push('<span class="tag tag-tldr">tldr</span>');
+      else if (c.tool_name === "Bash") tags.push('<span class="tag tag-hot">no tldr</span>');
+      rows += `<tr>
+        <td class="c-rank">${i + 1}</td>
+        <td class="c-bytes burn-val">${fmt(c.output_bytes)}</td>
+        <td class="c-tool"><span class="tool-badge tool-${toolCat(c.tool_name)}">${esc(c.tool_name)}</span></td>
+        <td class="c-cmd" title="${esc(c.command)}">${esc(c.command)}</td>
+        <td class="c-time">${esc(fmtTime(c.timestamp))}</td>
+        <td class="c-proj" title="${esc(c.project)}">${esc(shortProj(c.project))}</td>
+        <td>${tags.join(" ")}</td>
+      </tr>`;
+    }
+
+    app.innerHTML += `<section class="panel">
+      <div class="panel-header"><h2>Top ${items.length} by Output Size</h2></div>
+      ${adoptFilterBar(f)}
+      <div class="table-wrap"><table>
+        <thead><tr>
+          <th style="width:35px">#</th>
+          <th style="width:85px">Output</th>
+          <th style="width:70px">Tool</th>
+          <th>Command</th>
+          <th style="width:115px">Time</th>
+          <th style="width:130px">Project</th>
+          <th style="width:65px"></th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </section>`;
+  }
+
+  wireAdoptionEvents(route);
 }
 
 function col(title, size, text) {
@@ -536,6 +943,7 @@ function route() {
   switch (r.view) {
     case "dirs": renderDirsView(r); break;
     case "dir": renderDirView(r); break;
+    case "adoption": renderAdoptionView(r); break;
     default: renderRunsView(r); break;
   }
 }

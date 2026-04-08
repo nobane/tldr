@@ -1,3 +1,4 @@
+use crate::adoption;
 use axum::{
     Router,
     extract::Path,
@@ -181,6 +182,12 @@ async fn api_stats() -> Json<Stats> {
     })
 }
 
+/// GET /api/adoption — tldr adoption stats per agent source
+async fn api_adoption() -> Json<Vec<adoption::AgentAdoption>> {
+    let home = home_dir().expect("HOME not set");
+    Json(adoption::scan_all_agents(&home))
+}
+
 async fn index() -> Html<&'static str> {
     Html(include_str!("web/index.html"))
 }
@@ -207,6 +214,7 @@ pub fn build_router() -> Router {
         .route("/api/runs", get(api_runs))
         .route("/api/runs/{id}", get(api_run))
         .route("/api/stats", get(api_stats))
+        .route("/api/adoption", get(api_adoption))
 }
 
 pub async fn run(addrs: &[String]) {

@@ -1,3 +1,4 @@
+mod adoption;
 mod server;
 
 use clap::Parser;

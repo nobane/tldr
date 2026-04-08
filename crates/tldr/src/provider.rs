@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(json["think"], true);
         assert_eq!(json["options"]["temperature"], 0.1);
         assert_eq!(json["options"]["num_predict"], 4096);
-        assert_eq!(json["keep_alive"], "-1");
+        assert_eq!(json["keep_alive"], -1);
     }
 
     #[test]
