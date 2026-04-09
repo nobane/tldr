@@ -44,6 +44,10 @@ struct Cli {
     #[arg(long, value_name = "BOOL")]
     thinking: Option<bool>,
 
+    /// Bypass summarization and return raw stdin with a note.
+    #[arg(long, value_name = "BOOL")]
+    bypass: Option<bool>,
+
     /// Ollama keep_alive duration (e.g. "-1", "5m", "24h")
     #[arg(long, value_name = "DURATION", allow_hyphen_values = true)]
     keep_alive: Option<String>,
@@ -123,12 +127,6 @@ fn main() {
         process::exit(1);
     }
 
-    // Interactive prompt detection
-    if text::is_interactive_prompt(&normalized) {
-        print!("{raw_input}");
-        return;
-    }
-
     // Resolve and validate config
     let file_cfg = config::load_config_file();
     let mut resolved = match config::resolve(
@@ -139,6 +137,7 @@ fn main() {
         cli.api_key.as_deref(),
         cli.timeout_ms,
         cli.thinking,
+        cli.bypass,
     ) {
         Ok(r) => r,
         Err(e) => {
@@ -146,6 +145,21 @@ fn main() {
             process::exit(2);
         }
     };
+
+    if resolved.bypass {
+        print!("{raw_input}");
+        if !raw_input.ends_with('\n') {
+            println!();
+        }
+        println!("tldr is bypassed. Summarization is disabled. To turn it back on, run: tldr config bypass false");
+        return;
+    }
+
+    // Interactive prompt detection
+    if text::is_interactive_prompt(&normalized) {
+        print!("{raw_input}");
+        return;
+    }
 
     if let Some(ka) = cli.keep_alive {
         resolved.keep_alive = Some(ka);
@@ -160,8 +174,6 @@ fn main() {
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
-    // Check if input will overflow the context window.
-    // Reserve 20% of context for prompt template, output, and safety margin.
     let usable_tokens = (resolved.num_ctx as f64 * 0.80) as u32;
     // Conservative: ~2.6 bytes per token for gemma on mixed content.
     let estimated_tokens = ((normalized.len() as f64) / 2.6) as u32;
@@ -241,7 +253,7 @@ fn main() {
             println!("{output}");
         }
         Err(e) => {
-            // Log failure
+            // Log failure, but preserve raw input for the caller.
             logging::write_log(&logging::RunLog {
                 run_id,
                 timestamp: Utc::now().to_rfc3339(),
@@ -258,7 +270,11 @@ fn main() {
                 cwd: cwd.clone(),
             });
 
-            eprintln!("tldr: {e}");
+            print!("{raw_input}");
+            if !raw_input.ends_with('\n') {
+                println!();
+            }
+            eprintln!("tldr: API request failed ({e}); returning raw input.");
             process::exit(1);
         }
     }

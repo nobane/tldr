@@ -44,6 +44,8 @@ pub struct ConfigFile {
     pub max_input_bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_alive: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bypass: Option<bool>,
 }
 
 /// Resolved config with all defaults applied.
@@ -59,6 +61,7 @@ pub struct ResolvedConfig {
     pub num_ctx: u32,
     pub max_input_bytes: usize,
     pub keep_alive: Option<String>,
+    pub bypass: bool,
 }
 
 /// Cross-platform config file path.
@@ -208,6 +211,7 @@ pub fn resolve(
     cli_api_key: Option<&str>,
     cli_timeout_ms: Option<u64>,
     cli_thinking: Option<bool>,
+    cli_bypass: Option<bool>,
 ) -> Result<ResolvedConfig, String> {
     let provider = cli_provider
         .map(String::from)
@@ -250,6 +254,15 @@ pub fn resolve(
         .or(file.thinking)
         .unwrap_or(true);
 
+    let bypass = cli_bypass
+        .or_else(|| {
+            env::var("TLDR_BYPASS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+        })
+        .or(file.bypass)
+        .unwrap_or(false);
+
     let num_predict = env::var("TLDR_NUM_PREDICT")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -280,7 +293,7 @@ pub fn resolve(
     if host.is_none() {
         missing.push("host");
     }
-    if !missing.is_empty() {
+    if !missing.is_empty() && !bypass {
         let path = config_path();
         return Err(format!(
             "missing required config: {}. Set via:\n  tldr config {} <value>\nor edit {}",
@@ -292,8 +305,8 @@ pub fn resolve(
 
     Ok(ResolvedConfig {
         provider,
-        model: model.unwrap(),
-        host: host.unwrap(),
+        model: model.unwrap_or_else(|| "".into()),
+        host: host.unwrap_or_else(|| "".into()),
         api_key,
         timeout_ms,
         thinking,
@@ -301,6 +314,7 @@ pub fn resolve(
         num_ctx,
         max_input_bytes,
         keep_alive,
+        bypass,
     })
 }
 
@@ -316,6 +330,7 @@ const KEYS: &[&str] = &[
     "num-ctx",
     "max-input-bytes",
     "keep-alive",
+    "bypass",
 ];
 
 pub fn show_all(cfg: &ConfigFile) {
@@ -339,6 +354,7 @@ pub fn show_all(cfg: &ConfigFile) {
     println!("num-ctx = {}", cfg.num_ctx.unwrap_or(131072));
     println!("max-input-bytes = {}", cfg.max_input_bytes.unwrap_or(819_200));
     println!("keep-alive = {}", cfg.keep_alive.as_deref().unwrap_or("(not set)"));
+    println!("bypass = {}", cfg.bypass.unwrap_or(false));
     println!("\nConfig file: {}", config_path().display());
 }
 
@@ -361,6 +377,7 @@ pub fn get_value(cfg: &ConfigFile, key: &str) -> Result<(), String> {
         "num-ctx" => println!("{}", cfg.num_ctx.unwrap_or(131072)),
         "max-input-bytes" => println!("{}", cfg.max_input_bytes.unwrap_or(819_200)),
         "keep-alive" => println!("{}", cfg.keep_alive.as_deref().unwrap_or("")),
+        "bypass" => println!("{}", cfg.bypass.unwrap_or(false)),
         _ => return Err(format!("Unknown key: {key}. Valid keys: {}", KEYS.join(", "))),
     }
     Ok(())
@@ -408,6 +425,13 @@ pub fn set_value(cfg: &mut ConfigFile, key: &str, value: &str) -> Result<(), Str
             );
         }
         "keep-alive" => cfg.keep_alive = Some(value.to_string()),
+        "bypass" => {
+            cfg.bypass = Some(
+                value
+                    .parse()
+                    .map_err(|_| format!("Invalid bool: {value}"))?,
+            );
+        }
         _ => return Err(format!("Unknown key: {key}. Valid keys: {}", KEYS.join(", "))),
     }
     save_config_file(cfg).map_err(|e| format!("Failed to save config: {e}"))?;
@@ -431,6 +455,7 @@ mod tests {
             num_ctx: Some(131072),
             max_input_bytes: Some(819_200),
             keep_alive: Some("-1".into()),
+            ..Default::default()
         };
         let json = serde_json::to_string(&cfg).unwrap();
         let parsed: ConfigFile = serde_json::from_str(&json).unwrap();
@@ -464,7 +489,7 @@ mod tests {
     fn test_resolve_defaults() {
         // Empty config has no model set, so resolve should error
         let cfg = ConfigFile::default();
-        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        let err = resolve(&cfg, None, None, None, None, None, None, None).unwrap_err();
         assert!(err.contains("model"), "error should mention missing model: {err}");
     }
 
@@ -483,6 +508,7 @@ mod tests {
             Some("key123"),
             Some(5000),
             Some(true),
+            None,
         )
         .unwrap();
         assert_eq!(resolved.provider, "openai");
@@ -506,8 +532,9 @@ mod tests {
             num_ctx: Some(65536),
             max_input_bytes: Some(400_000),
             keep_alive: Some("5m".into()),
+            ..Default::default()
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
+        let resolved = resolve(&cfg, None, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "lmstudio");
         assert_eq!(resolved.model, "custom-model");
         assert_eq!(resolved.host, "http://myhost:9999");
@@ -557,6 +584,23 @@ mod tests {
         let err = get_value(&cfg, "nonexistent").unwrap_err();
         assert!(err.contains("Unknown key"));
         assert!(err.contains("nonexistent"));
+    }
+
+    #[test]
+    fn test_get_value_bypass() {
+        let cfg = ConfigFile {
+            bypass: Some(true),
+            ..Default::default()
+        };
+        assert!(get_value(&cfg, "bypass").is_ok());
+    }
+
+    #[test]
+    fn test_resolve_bypass_skips_required_fields() {
+        let cfg = ConfigFile::default();
+        let resolved = resolve(&cfg, None, None, None, None, None, None, Some(true)).unwrap();
+        assert!(resolved.bypass);
+        assert_eq!(resolved.provider, "ollama");
     }
 
     #[test]
@@ -685,7 +729,7 @@ mod tests {
             host: Some("http://127.0.0.1:8080/v1".into()),
             ..Default::default()
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
+        let resolved = resolve(&cfg, None, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "llama.cpp");
         assert_eq!(resolved.host, "http://127.0.0.1:8080/v1");
     }
@@ -698,6 +742,7 @@ mod tests {
             Some("llama.cpp"),
             Some("my-model"),
             Some("http://localhost:8080/v1"),
+            None,
             None,
             None,
             None,
@@ -715,7 +760,7 @@ mod tests {
             model: Some("my-model".into()),
             ..Default::default()
         };
-        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        let err = resolve(&cfg, None, None, None, None, None, None, None).unwrap_err();
         // No default host for llama.cpp, so resolve should error about missing host
         assert!(err.contains("host"), "error should mention missing host: {err}");
     }
@@ -728,6 +773,7 @@ mod tests {
             Some("LlamaCPP"),
             Some("my-model"),
             Some("http://localhost:8080"),
+            None,
             None,
             None,
             None,
@@ -744,7 +790,7 @@ mod tests {
             host: Some("http://localhost:8080".into()),
             ..Default::default()
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
+        let resolved = resolve(&cfg, None, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "llama.cpp");
     }
 
@@ -766,7 +812,7 @@ mod tests {
     #[test]
     fn test_resolve_missing_model_errors() {
         let cfg = ConfigFile::default();
-        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        let err = resolve(&cfg, None, None, None, None, None, None, None).unwrap_err();
         assert!(err.contains("model"), "error should mention missing model: {err}");
     }
 
@@ -778,7 +824,7 @@ mod tests {
             model: Some("my-model".into()),
             ..Default::default()
         };
-        let err = resolve(&cfg, None, None, None, None, None, None).unwrap_err();
+        let err = resolve(&cfg, None, None, None, None, None, None, None).unwrap_err();
         assert!(err.contains("host"), "error should mention missing host: {err}");
     }
 
@@ -789,7 +835,7 @@ mod tests {
             model: Some("gemma4:31b".into()),
             ..Default::default()
         };
-        let resolved = resolve(&cfg, None, None, None, None, None, None).unwrap();
+        let resolved = resolve(&cfg, None, None, None, None, None, None, None).unwrap();
         assert_eq!(resolved.provider, "ollama");
         assert_eq!(resolved.model, "gemma4:31b");
         assert_eq!(resolved.host, "http://127.0.0.1:11434");
