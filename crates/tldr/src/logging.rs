@@ -25,10 +25,13 @@ pub struct RunLog {
     pub config: ConfigSnapshot,
     pub raw_input: String,
     pub raw_input_bytes: usize,
+    pub raw_input_tokens: u64,
     pub prompt_sent: String,
     pub summary: String,
     pub summary_bytes: usize,
+    pub summary_tokens: u64,
     pub compression_ratio: f64,
+    pub token_compression_ratio: f64,
     pub duration_ms: u64,
     pub exit_code: i32,
     pub cwd: String,
@@ -104,10 +107,13 @@ mod tests {
             },
             raw_input: "some input".into(),
             raw_input_bytes: 10,
+            raw_input_tokens: 10,
             prompt_sent: "the prompt".into(),
             summary: "output".into(),
             summary_bytes: 6,
+            summary_tokens: 6,
             compression_ratio: 0.4,
+            token_compression_ratio: 0.4,
             duration_ms: 500,
             exit_code: 0,
             cwd: "/home/user/project".into(),
@@ -122,6 +128,9 @@ mod tests {
         assert_eq!(parsed["question"], "what is this?");
         assert_eq!(parsed["config"]["provider"], "ollama");
         assert_eq!(parsed["config"]["thinking"], false);
+        assert_eq!(parsed["raw_input_tokens"], 10);
+        assert_eq!(parsed["summary_tokens"], 6);
+        assert_eq!(parsed["token_compression_ratio"], 0.4);
         assert_eq!(parsed["exit_code"], 0);
         assert_eq!(parsed["duration_ms"], 500);
     }

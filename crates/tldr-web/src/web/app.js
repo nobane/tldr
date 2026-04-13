@@ -29,6 +29,12 @@ function fmtTok(inB, outB) {
   if (t < 1e6) return (t / 1000).toFixed(1) + "k";
   return (t / 1e6).toFixed(1) + "M";
 }
+function fmtTokCount(t) {
+  const n = Math.max(0, t);
+  if (n < 1000) return n.toLocaleString();
+  if (n < 1e6) return (n / 1000).toFixed(1) + "k";
+  return (n / 1e6).toFixed(1) + "M";
+}
 function esc(s) {
   if (s == null) return "";
   const d = document.createElement("div");
@@ -154,15 +160,17 @@ function filterRuns(runs, q) {
 
 function computeStats(runs) {
   const n = runs.length;
-  if (!n) return { n: 0, avgR: 0, tIn: 0, tOut: 0, avgMs: 0 };
-  let sR = 0, tIn = 0, tOut = 0, tMs = 0;
+  if (!n) return { n: 0, avgR: 0, bytesIn: 0, bytesOut: 0, tokenIn: 0, tokenOut: 0, avgMs: 0 };
+  let sR = 0, bytesIn = 0, bytesOut = 0, tokenIn = 0, tokenOut = 0, tMs = 0;
   for (const r of runs) {
     sR += r.compression_ratio || 0;
-    tIn += r.raw_input_bytes || 0;
-    tOut += r.summary_bytes || 0;
+    bytesIn += r.raw_input_bytes || 0;
+    bytesOut += r.summary_bytes || 0;
+    tokenIn += r.raw_input_tokens != null ? r.raw_input_tokens : Math.round((r.raw_input_bytes || 0) / 4);
+    tokenOut += r.summary_tokens != null ? r.summary_tokens : Math.round((r.summary_bytes || 0) / 4);
     tMs += r.duration_ms || 0;
   }
-  return { n, avgR: sR / n, tIn, tOut, avgMs: tMs / n };
+  return { n, avgR: sR / n, bytesIn, bytesOut, tokenIn, tokenOut, avgMs: tMs / n };
 }
 
 function groupByDir(runs) {
@@ -196,8 +204,8 @@ function header() {
 function statsBar(s) {
   return `<div class="stats-row">
     <div class="stat-card accent"><div class="stat-val">${s.n ? ((s.avgR * 100).toFixed(1) + "%") : "--"}</div><div class="stat-lbl">avg compression</div></div>
-    <div class="stat-card"><div class="stat-val">${s.n ? ("~" + fmtTok(s.tIn, s.tOut)) : "--"}</div><div class="stat-lbl">tokens saved</div></div>
-    <div class="stat-card"><div class="stat-val">${s.n ? (fmt(s.tIn) + " / " + fmt(s.tOut)) : "--"}</div><div class="stat-lbl">in / out</div></div>
+    <div class="stat-card"><div class="stat-val">${s.n ? fmtTokCount(Math.max(0, s.tokenIn - s.tokenOut)) : "--"}</div><div class="stat-lbl">tokens saved</div></div>
+    <div class="stat-card"><div class="stat-val">${s.n ? (fmt(s.bytesIn) + " / " + fmt(s.bytesOut)) : "--"}</div><div class="stat-lbl">in / out</div></div>
     <div class="stat-card"><div class="stat-val">${s.n ? fmtMs(Math.round(s.avgMs)) : "--"}</div><div class="stat-lbl">avg latency</div></div>
   </div>`;
 }
@@ -386,7 +394,7 @@ async function renderDirsView(route) {
     row.innerHTML =
       `<span class="dir-path">${esc(shortDir(dir))}</span>` +
       `<span class="dir-meta">${((s.avgR * 100).toFixed(0))}% avg</span>` +
-      `<span class="dir-meta">${fmt(s.tIn)} in</span>` +
+      `<span class="dir-meta">${fmt(s.bytesIn)} in</span>` +
       `<span class="dir-count">${runs.length}</span>`;
     list.appendChild(row);
   }
@@ -460,6 +468,8 @@ async function renderRunView(route) {
       <span class="badge">${esc(provider)} / ${esc(model)}</span>
       <span class="badge accent">${ratio}% compression</span>
       <span class="badge">${fmtMs(run.duration_ms)}</span>`;
+    if (run.raw_input_tokens != null) badges += `<span class="badge">${fmtTokCount(run.raw_input_tokens)} tok in</span>`;
+    if (run.summary_tokens != null) badges += `<span class="badge">${fmtTokCount(run.summary_tokens)} tok out</span>`;
     if (run.exit_code !== 0) badges += `<span class="badge err">exit ${run.exit_code}</span>`;
     if (config.thinking != null) badges += `<span class="badge">${config.thinking ? "thinking" : "no-think"}</span>`;
     if (config.num_predict) badges += `<span class="badge">predict:${config.num_predict}</span>`;

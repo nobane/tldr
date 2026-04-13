@@ -4,6 +4,7 @@ mod prompt;
 mod provider;
 mod spinner;
 mod text;
+mod tokenizer;
 
 use chrono::Utc;
 use clap::{CommandFactory, Parser, Subcommand};
@@ -174,9 +175,10 @@ fn main() {
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
+    let tokenizer = tokenizer::get_tokenizer(&resolved.provider, &resolved.model);
+    let raw_input_tokens = tokenizer.count_tokens(&normalized) as u64;
     let usable_tokens = (resolved.num_ctx as f64 * 0.80) as u32;
-    // Conservative: ~2.6 bytes per token for gemma on mixed content.
-    let estimated_tokens = ((normalized.len() as f64) / 2.6) as u32;
+    let estimated_tokens = raw_input_tokens as u32;
 
     if estimated_tokens > usable_tokens {
         // Save to temp file and print structured error for the calling agent
@@ -232,6 +234,12 @@ fn main() {
             } else {
                 1.0 - (output.len() as f64 / normalized.len() as f64)
             };
+            let summary_tokens = tokenizer.count_tokens(&output) as u64;
+            let token_compression_ratio = if raw_input_tokens == 0 {
+                0.0
+            } else {
+                1.0 - (summary_tokens as f64 / raw_input_tokens as f64)
+            };
 
             // Log
             logging::write_log(&logging::RunLog {
@@ -241,10 +249,13 @@ fn main() {
                 config: config_snapshot,
                 raw_input: normalized.clone(),
                 raw_input_bytes: normalized.len(),
+                raw_input_tokens,
                 prompt_sent: llm_prompt.clone(),
                 summary: output.clone(),
                 summary_bytes: output.len(),
+                summary_tokens,
                 compression_ratio,
+                token_compression_ratio,
                 duration_ms,
                 exit_code: 0,
                 cwd: cwd.clone(),
@@ -261,10 +272,13 @@ fn main() {
                 config: config_snapshot,
                 raw_input: normalized.clone(),
                 raw_input_bytes: normalized.len(),
+                raw_input_tokens: raw_input_tokens as u64,
                 prompt_sent: llm_prompt.clone(),
                 summary: String::new(),
                 summary_bytes: 0,
+                summary_tokens: 0,
                 compression_ratio: 0.0,
+                token_compression_ratio: 0.0,
                 duration_ms,
                 exit_code: 1,
                 cwd: cwd.clone(),
