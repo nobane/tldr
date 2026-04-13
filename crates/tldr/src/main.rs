@@ -6,7 +6,8 @@ mod spinner;
 mod text;
 
 use chrono::Utc;
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use serde::Serialize;
 use std::io::{self, IsTerminal, Read};
 use std::process;
 use std::time::Instant;
@@ -19,6 +20,10 @@ const DEFAULT_QUESTION: &str = "Summarize the command output in the most concise
 struct Cli {
     /// The question to ask about stdin (optional; defaults to a concise summary request)
     question: Option<String>,
+
+    /// Output format: text, json, or yaml
+    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+    output_format: OutputFormat,
 
     /// LLM provider
     #[arg(long, value_name = "NAME")]
@@ -68,8 +73,64 @@ enum Commands {
     },
 }
 
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum OutputFormat {
+    Text,
+    Json,
+    Yaml,
+}
+
+#[derive(Serialize)]
+struct OutputRecord {
+    status: &'static str,
+    run_id: String,
+    question: String,
+    summary: Option<String>,
+    error: Option<String>,
+    compression_ratio: Option<f64>,
+    raw_input_bytes: usize,
+    summary_bytes: Option<usize>,
+    duration_ms: u64,
+    cwd: String,
+    provider: String,
+    model: String,
+    input_truncated: bool,
+    truncated_to_bytes: usize,
+}
+
 fn resolve_question(question: Option<String>) -> String {
     question.unwrap_or_else(|| DEFAULT_QUESTION.to_string())
+}
+
+fn effective_max_input_bytes(resolved: &config::ResolvedConfig, usable_tokens: u32) -> usize {
+    let token_budget_bytes = ((usable_tokens as f64) * 2.6).ceil() as usize;
+    if resolved.max_input_bytes == 0 {
+        token_budget_bytes
+    } else {
+        std::cmp::min(resolved.max_input_bytes, token_budget_bytes)
+    }
+}
+
+fn print_record(record: &OutputRecord, format: OutputFormat) -> Result<(), String> {
+    match format {
+        OutputFormat::Text => {
+            if let Some(summary) = &record.summary {
+                println!("{summary}");
+                Ok(())
+            } else if let Some(error) = &record.error {
+                eprintln!("tldr: {error}");
+                Err(error.clone())
+            } else {
+                Ok(())
+            }
+        }
+        OutputFormat::Json => serde_json::to_string_pretty(record)
+            .map_err(|e| format!("Failed to serialize JSON output: {e}"))
+            .map(|json| println!("{json}")),
+        OutputFormat::Yaml => serde_yaml::to_string(record)
+            .map_err(|e| format!("Failed to serialize YAML output: {e}"))
+            .map(|yaml| println!("{yaml}")),
+    }
 }
 
 fn main() {
@@ -146,12 +207,39 @@ fn main() {
         }
     };
 
+    let cwd = std::env::current_dir()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
     if resolved.bypass {
-        print!("{raw_input}");
-        if !raw_input.ends_with('\n') {
-            println!();
+        if cli.output_format == OutputFormat::Text {
+            print!("{raw_input}");
+            if !raw_input.ends_with('\n') {
+                println!();
+            }
+            println!("tldr is bypassed. Summarization is disabled. To turn it back on, run: tldr config bypass false");
+        } else {
+            let record = OutputRecord {
+                status: "bypassed",
+                run_id: Uuid::new_v4().to_string(),
+                question: question.clone(),
+                summary: Some(raw_input.clone()),
+                error: None,
+                compression_ratio: None,
+                raw_input_bytes: raw_input.len(),
+                summary_bytes: Some(raw_input.len()),
+                duration_ms: 0,
+                cwd: cwd.clone(),
+                provider: resolved.provider.clone(),
+                model: resolved.model.clone(),
+                input_truncated: false,
+                truncated_to_bytes: 0,
+            };
+            if let Err(e) = print_record(&record, cli.output_format) {
+                eprintln!("tldr: {e}");
+                process::exit(1);
+            }
         }
-        println!("tldr is bypassed. Summarization is disabled. To turn it back on, run: tldr config bypass false");
         return;
     }
 
@@ -175,30 +263,16 @@ fn main() {
         .unwrap_or_default();
 
     let usable_tokens = (resolved.num_ctx as f64 * 0.80) as u32;
-    // Conservative: ~2.6 bytes per token for gemma on mixed content.
-    let estimated_tokens = ((normalized.len() as f64) / 2.6) as u32;
-
-    if estimated_tokens > usable_tokens {
-        // Save to temp file and print structured error for the calling agent
-        let hash = &Uuid::new_v4().to_string()[..8];
-        let tmp_path = format!("/tmp/tldr-{hash}.txt");
-        if let Err(e) = std::fs::write(&tmp_path, &normalized) {
-            eprintln!("tldr: failed to write temp file: {e}");
-            process::exit(1);
-        }
-
-        let input_kb = normalized.len() / 1024;
-        let ctx_k = usable_tokens / 1024;
-        println!(
-            "tldr: input too large for context window ({input_kb}KB input \u{2248} {estimated_tokens} tokens, context window {ctx_k}K tokens).\n\
-             Output saved to {tmp_path}\n\
-             Try: pre-filter with grep, use head/tail, or read the file in chunks. Be token-efficient."
+    let max_input_bytes = effective_max_input_bytes(&resolved, usable_tokens);
+    let input_truncated = normalized.len() > max_input_bytes;
+    if input_truncated {
+        eprintln!(
+            "tldr: input too large for the effective context budget and was truncated to {max_input_bytes} bytes; head/tail preserved."
         );
-        process::exit(0);
     }
 
-    // Build prompt
-    let llm_prompt = prompt::build_prompt(&question, &normalized, resolved.max_input_bytes);
+    // Build prompt with head/tail truncation when necessary.
+    let llm_prompt = prompt::build_prompt(&question, &normalized, max_input_bytes);
 
     // Query LLM with spinner
     let spinner = spinner::Spinner::start("summarizing...");
@@ -250,14 +324,36 @@ fn main() {
                 cwd: cwd.clone(),
             });
 
-            println!("{output}");
+            let record = OutputRecord {
+                status: "ok",
+                run_id: run_id.clone(),
+                question: question.clone(),
+                summary: Some(output.clone()),
+                error: None,
+                compression_ratio: Some(compression_ratio),
+                raw_input_bytes: normalized.len(),
+                summary_bytes: Some(output.len()),
+                duration_ms,
+                cwd: cwd.clone(),
+                provider: resolved.provider.clone(),
+                model: resolved.model.clone(),
+                input_truncated,
+                truncated_to_bytes: if input_truncated { max_input_bytes } else { 0 },
+            };
+
+            if cli.output_format == OutputFormat::Text {
+                println!("{output}");
+            } else if let Err(e) = print_record(&record, cli.output_format) {
+                eprintln!("tldr: {e}");
+                process::exit(1);
+            }
         }
         Err(e) => {
             // Log failure, but preserve raw input for the caller.
             logging::write_log(&logging::RunLog {
-                run_id,
+                run_id: run_id.clone(),
                 timestamp: Utc::now().to_rfc3339(),
-                question,
+                question: question.clone(),
                 config: config_snapshot,
                 raw_input: normalized.clone(),
                 raw_input_bytes: normalized.len(),
@@ -270,11 +366,33 @@ fn main() {
                 cwd: cwd.clone(),
             });
 
-            print!("{raw_input}");
-            if !raw_input.ends_with('\n') {
-                println!();
+            let record = OutputRecord {
+                status: "error",
+                run_id: run_id.clone(),
+                question: question.clone(),
+                summary: None,
+                error: Some(e.clone()),
+                compression_ratio: None,
+                raw_input_bytes: normalized.len(),
+                summary_bytes: None,
+                duration_ms,
+                cwd: cwd.clone(),
+                provider: resolved.provider.clone(),
+                model: resolved.model.clone(),
+                input_truncated,
+                truncated_to_bytes: if input_truncated { max_input_bytes } else { 0 },
+            };
+
+            if cli.output_format == OutputFormat::Text {
+                print!("{raw_input}");
+                if !raw_input.ends_with('\n') {
+                    println!();
+                }
+                eprintln!("tldr: API request failed ({e}); returning raw input.");
+            } else if let Err(err) = print_record(&record, cli.output_format) {
+                eprintln!("tldr: {err}");
+                process::exit(1);
             }
-            eprintln!("tldr: API request failed ({e}); returning raw input.");
             process::exit(1);
         }
     }
