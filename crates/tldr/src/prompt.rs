@@ -28,6 +28,20 @@ fn truncate_input(input: &str, max_bytes: usize) -> String {
     )
 }
 
+pub fn build_chunk_prompt(input: &str) -> String {
+    format!(
+        "You are a text compression utility. Your task is to shorten the following command output while preserving all critical information (errors, file paths, versions, status codes).\n\
+Rules:\n\
+- Keep only the essential facts.\n\
+- Maintain the chronological order of events.\n\
+- Do not add comments or explanations.\n\
+- If a section is purely progress bars or repetitive status messages, collapse it (e.g., \"[... 50 lines of progress ...]\").\n\
+\n\
+Command output chunk:\n\
+{input}"
+    )
+}
+
 pub fn build_prompt(question: &str, input: &str, max_input_bytes: usize) -> String {
     let input = truncate_input(input, max_input_bytes);
     format!(

@@ -263,16 +263,75 @@ fn main() {
         .unwrap_or_default();
 
     let usable_tokens = (resolved.num_ctx as f64 * 0.80) as u32;
+    // Chunking parameters
+    // We want each chunk to fit comfortably in the context with room for thinking and the compression prompt.
+    // 2.6 bytes/token estimate.
+    let chunk_size_bytes = (usable_tokens as f64 * 0.4 * 2.6) as usize;
+    let overlap_bytes = chunk_size_bytes / 8;
+
+    let mut current_input = normalized.clone();
+    let mut total_chunks_processed = 0;
+
+    // Multi-pass recursive summarization if the input is too large
+    while current_input.len() > effective_max_input_bytes(&resolved, usable_tokens) {
+        let spinner = spinner::Spinner::start(&format!(
+            "compressing large input ({} bytes remaining)...",
+            current_input.len()
+        ));
+
+        let mut chunks = Vec::new();
+        let mut pos = 0;
+        while pos < current_input.len() {
+            let end = std::cmp::min(pos + chunk_size_bytes, current_input.len());
+            // Adjust end to a safe UTF-8 boundary if needed
+            let mut safe_end = end;
+            while !current_input.is_char_boundary(safe_end) {
+                safe_end -= 1;
+            }
+            chunks.push(&current_input[pos..safe_end]);
+            if safe_end == current_input.len() {
+                break;
+            }
+            pos = safe_end - overlap_bytes;
+            // Ensure we at least move forward
+            if pos < chunks.last().unwrap().len() / 2 {
+                pos = safe_end;
+            }
+        }
+
+        let mut compressed_chunks = Vec::new();
+        for chunk in &chunks {
+            let chunk_prompt = prompt::build_chunk_prompt(chunk);
+            match provider::query_llm(&resolved, &chunk_prompt) {
+                Ok(compressed) => compressed_chunks.push(compressed),
+                Err(e) => {
+                    spinner.stop();
+                    eprintln!("tldr: chunk compression failed: {e}");
+                    process::exit(1);
+                }
+            }
+            total_chunks_processed += 1;
+        }
+
+        current_input = compressed_chunks.join("\n---\n");
+        spinner.stop();
+
+        // Safety break if we aren't actually reducing the size (infinite recursion protection)
+        if current_input.len() >= normalized.len() && chunks.len() > 1 {
+            break;
+        }
+    }
+
     let max_input_bytes = effective_max_input_bytes(&resolved, usable_tokens);
-    let input_truncated = normalized.len() > max_input_bytes;
+    let input_truncated = current_input.len() > max_input_bytes;
     if input_truncated {
         eprintln!(
-            "tldr: input too large for the effective context budget and was truncated to {max_input_bytes} bytes; head/tail preserved."
+            "tldr: input still exceeds budget after compression; truncating to {max_input_bytes} bytes."
         );
     }
 
-    // Build prompt with head/tail truncation when necessary.
-    let llm_prompt = prompt::build_prompt(&question, &normalized, max_input_bytes);
+    // Build final prompt
+    let llm_prompt = prompt::build_prompt(&question, &current_input, max_input_bytes);
 
     // Query LLM with spinner
     let spinner = spinner::Spinner::start("summarizing...");
