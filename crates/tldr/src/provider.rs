@@ -80,10 +80,12 @@ pub fn query_llm(config: &ResolvedConfig, prompt: &str) -> Result<String, String
 
     let transport = crate::config::transport_type(&config.provider);
 
-    match transport {
+    let raw = match transport {
         "ollama" => query_ollama(&client, config, prompt),
         _ => query_openai(&client, config, prompt),
-    }
+    };
+
+    raw.map(|s| clean_output(&s))
 }
 
 fn query_ollama(
@@ -126,7 +128,7 @@ fn query_ollama(
         .json()
         .map_err(|e| format!("Failed to parse Ollama response: {e}"))?;
 
-    Ok(parsed.response.trim().to_string())
+    Ok(clean_output(&parsed.response))
 }
 
 fn query_openai(
@@ -175,9 +177,14 @@ fn query_openai(
         .first()
         .map(|c| {
             let raw = c.message.content.as_deref().unwrap_or("");
-            strip_think_tags(raw).trim().to_string()
+            clean_output(raw)
         })
         .ok_or_else(|| "No choices in OpenAI response".to_string())
+}
+
+fn clean_output(s: &str) -> String {
+    let without_channels = strip_channel_tags(s);
+    strip_think_tags(&without_channels).trim().to_string()
 }
 
 /// Remove `<think>...</think>` blocks that reasoning models (DeepSeek-R1,
@@ -201,6 +208,25 @@ fn strip_think_tags(s: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+fn strip_channel_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find("<|channel>") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + "<|channel>".len()..];
+        if let Some(end_marker) = after.find("<channel|>") {
+            rest = &after[end_marker + "<channel|>".len()..];
+        } else if let Some(next_line) = after.find('\n') {
+            rest = &after[next_line + 1..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out.replace("<channel|>", "")
 }
 
 #[cfg(test)]
@@ -327,5 +353,20 @@ mod tests {
     #[test]
     fn test_strip_think_tags_empty() {
         assert_eq!(strip_think_tags(""), "");
+    }
+
+    #[test]
+    fn test_strip_channel_tags_line_header() {
+        assert_eq!(strip_channel_tags("<|channel>thought\n<channel|>hello world"), "hello world");
+    }
+
+    #[test]
+    fn test_strip_channel_tags_inline_header() {
+        assert_eq!(strip_channel_tags("<|channel>thought<channel|>hello world"), "hello world");
+    }
+
+    #[test]
+    fn test_clean_output_combines_both() {
+        assert_eq!(clean_output("<|channel>thought\n<channel|><think>reason</think>answer"), "answer");
     }
 }
