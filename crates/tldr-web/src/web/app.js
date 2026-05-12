@@ -155,14 +155,14 @@ function filterRuns(runs, q) {
 function computeStats(runs) {
   const n = runs.length;
   if (!n) return { n: 0, avgR: 0, tIn: 0, tOut: 0, avgMs: 0 };
-  let sR = 0, tIn = 0, tOut = 0, tMs = 0;
+  let tIn = 0, tOut = 0, tMs = 0;
   for (const r of runs) {
-    sR += r.compression_ratio || 0;
     tIn += r.raw_input_bytes || 0;
     tOut += r.summary_bytes || 0;
     tMs += r.duration_ms || 0;
   }
-  return { n, avgR: sR / n, tIn, tOut, avgMs: tMs / n };
+  const avgR = tIn > 0 ? (tIn - tOut) / tIn : 0;
+  return { n, avgR, tIn, tOut, avgMs: tMs / n };
 }
 
 function groupByDir(runs) {
