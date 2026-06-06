@@ -40,7 +40,12 @@ pub fn normalize(input: &str) -> String {
 /// Check if the last 256 bytes of text contain an interactive prompt pattern.
 pub fn is_interactive_prompt(text: &str) -> bool {
     let tail = if text.len() > 256 {
-        &text[text.len() - 256..]
+        // Snap to a char boundary so we never slice inside a multi-byte UTF-8 char.
+        let mut start = text.len() - 256;
+        while start < text.len() && !text.is_char_boundary(start) {
+            start += 1;
+        }
+        &text[start..]
     } else {
         text
     };
@@ -202,6 +207,42 @@ mod tests {
         assert!(!is_interactive_prompt("hello world"));
         assert!(!is_interactive_prompt("this is a test"));
         assert!(!is_interactive_prompt(""));
+    }
+
+    #[test]
+    fn test_interactive_multibyte_at_tail_boundary_no_panic() {
+        // Regression: the 256-byte tail window must snap to a char boundary.
+        // A multi-byte char ('â' is 3 bytes) straddling the cutoff used to panic
+        // with "byte index ... is not a char boundary".
+        // Place 'â' characters across the entire window so one lands on the cut.
+        for pad in 250..262 {
+            let mut s = "â".repeat(pad);
+            s.push_str(" Continue? [Y/n] ");
+            // Must not panic, and should still detect the trailing prompt.
+            assert!(is_interactive_prompt(&s), "failed at pad={pad}");
+        }
+    }
+
+    #[test]
+    fn test_interactive_multibyte_tail_without_prompt() {
+        // Long multi-byte input with no prompt must not panic and must be false.
+        let s = "日本語テスト".repeat(100);
+        assert!(!is_interactive_prompt(&s));
+    }
+
+    #[test]
+    fn test_interactive_exactly_256_bytes() {
+        // Boundary: text.len() == 256 takes the else branch (no slicing).
+        let s = "a".repeat(256);
+        assert!(!is_interactive_prompt(&s));
+    }
+
+    #[test]
+    fn test_normalize_does_not_panic_on_multibyte() {
+        // The reported crash came from normalized multi-byte changelog text.
+        let s = format!("{}\nproceed? ", "â".repeat(500));
+        let normalized = normalize(&s);
+        assert!(is_interactive_prompt(&normalized));
     }
 
     // --- is_bad_distillation tests ---

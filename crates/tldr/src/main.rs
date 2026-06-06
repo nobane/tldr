@@ -110,8 +110,6 @@ fn main() {
         process::exit(2);
     }
 
-    let question = resolve_question(cli.question.clone());
-
     // Read stdin
     let mut raw_input = String::new();
     if let Err(e) = io::stdin().read_to_string(&mut raw_input) {
@@ -119,8 +117,40 @@ fn main() {
         process::exit(1);
     }
 
+    // Run the core pipeline. If anything inside panics, fall back to passthrough
+    // rather than crashing the caller's command (exit 101). tldr must never lose
+    // the input it was handed.
+    install_quiet_panic_hook();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&cli, &raw_input)));
+    if outcome.is_err() {
+        print!("{raw_input}");
+        if !raw_input.ends_with('\n') {
+            println!();
+        }
+        eprintln!("tldr: internal error; returning raw input.");
+        process::exit(1);
+    }
+}
+
+/// Suppress the default panic backtrace on stderr (it would corrupt the
+/// passthrough output and alarm callers). The full backtrace is still available
+/// by setting RUST_BACKTRACE, which restores the default hook.
+fn install_quiet_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::env::var("RUST_BACKTRACE").is_ok() {
+            default_hook(info);
+        }
+    }));
+}
+
+/// The core summarization pipeline. Separated from `main` so it can run inside
+/// `catch_unwind`; panics here degrade to a raw passthrough.
+fn run(cli: &Cli, raw_input: &str) {
+    let question = resolve_question(cli.question.clone());
+
     // Normalize
-    let normalized = text::normalize(&raw_input);
+    let normalized = text::normalize(raw_input);
 
     if normalized.is_empty() {
         eprintln!("tldr: empty input");
@@ -161,7 +191,7 @@ fn main() {
         return;
     }
 
-    if let Some(ka) = cli.keep_alive {
+    if let Some(ka) = cli.keep_alive.clone() {
         resolved.keep_alive = Some(ka);
     }
 
